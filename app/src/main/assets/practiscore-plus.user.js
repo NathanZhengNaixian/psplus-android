@@ -2,7 +2,7 @@
 // @name         PractiScore Plus
 // @namespace    https://github.com/naixian/ps-plus
 // @license      GPL-3.0-or-later
-// @version      0.4.3
+// @version      0.4.4
 // @description  Makes PractiScore result and squadding pages easier to read. Results: data bars, match type detection, Division and Class chips, % range slider, rank chart, instant Stage heat map, personal trend, what your mistakes cost and What if. Squadding and registration: Division and Class of every shooter, squad suggestions, friends, open-slot watch. Dashboard: your Division, squad, results and calendar. No third-party requests.
 // @match        https://practiscore.com/results/*
 // @match        https://www.practiscore.com/results/*
@@ -43,6 +43,8 @@ const session = makeStore(() => sessionStorage);
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
+
+const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
 
 function debounce(fn, ms) {
   let timer = 0;
@@ -589,6 +591,52 @@ function rankStory(model, id, scope, stages) {
   return places;
 }
 
+// ---------- Time or points? ----------
+// Splits the gap to the shooters right above into time and hits (points shot, with misses and penalties).
+// Hit factor = points / time, so neither part stands alone: each is the mean of changing it first and changing
+// it last. The two parts then add up to the official gap. Positive = they are better there.
+// People without a result on every Stage, or whose gap the Stages do not explain, are left out.
+function timeOrPoints(model, id, scope, count = 5) {
+  const mode = whatIfMode(model);
+  const div = (scope && scope.div) || '';
+  const me = model.shooters.get(id);
+  const match = model.rows[0].get(id);
+  if (!mode || !me || me.dq || !match || !rankOf(match, div) || (div && me.div !== div)) return null;
+  if (mode === 'time' && !/^(timeplus|idpa)$/.test(model.type)) return null; // Steel Challenge is time only
+  const stages = model.stages.filter((st) => !st.chrono && [...model.rows[st.level].values()].some((r) => r.shot))
+    .map((st) => {
+      const top = Math.max(0, ...[...model.rows[st.level].values()].filter((r) => !div || model.shooters.get(r.id).div === div).map((r) => resOf(r, div)));
+      const { hf } = stageBest(model, st.level, div);
+      return { level: st.level, perHf: hf > 0 ? top / hf : 0 }; // match points for one hit factor
+    });
+  const split = (r) => {
+    const gap = model.lower ? resOf(match, div) - resOf(r, div) : resOf(r, div) - resOf(match, div);
+    let time = 0;
+    let hits = 0;
+    for (const { level, perHf } of stages) {
+      const a = model.rows[level].get(id);
+      const b = model.rows[level].get(r.id);
+      if (!a || !b || !a.shot || !b.shot || !(a.time > 0) || !(b.time > 0)) return null;
+      if (mode === 'time') {
+        time += a.time - b.time;
+        hits += (a.resAll - a.time) - (b.resAll - b.time);
+      } else {
+        const [p, q] = [a.hf * a.time, b.hf * b.time]; // points, not rounded
+        time += perHf * ((p + q) / 2) * (1 / b.time - 1 / a.time);
+        hits += perHf * (q - p) * ((1 / a.time + 1 / b.time) / 2);
+      }
+    }
+    if (Math.abs(time + hits - gap) > 0.02 * (stages.length + 1)) return null;
+    return { id: r.id, rank: rankOf(r, div), gap, time, hits };
+  };
+  const list = [...model.rows[0].values()]
+    .filter((r) => { const s = model.shooters.get(r.id); return !s.dq && inScope(s, scope) && rankOf(r, div) && rankOf(r, div) < rankOf(match, div); })
+    .sort((a, b) => rankOf(b, div) - rankOf(a, div)).map(split).filter(Boolean).slice(0, count).reverse();
+  if (!list.length) return null;
+  const mean = (k) => list.reduce((n, x) => n + x[k], 0) / list.length;
+  return { mode, list, gap: mean('gap'), time: mean('time'), hits: mean('hits') };
+}
+
 // ---------- My results: your own results, saved in this browser ----------
 // Results pages cannot be read in the background, so a match is saved when you open it.
 // Only entries under the name of your PractiScore account are saved (the Dashboard tells us that name);
@@ -656,9 +704,10 @@ function historyCsv(h) {
 }
 const historyList = (h) => Object.entries(h.matches).filter(([, m]) => m && Array.isArray(m.entries)).sort((a, b) => String(b[1].date).localeCompare(String(a[1].date)));
 
-function downloadText(name, type, text) {
+const downloadText = (name, type, text) => downloadBlob(name, new Blob([text], { type }));
+function downloadBlob(name, blob) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a);
   a.click();
@@ -772,6 +821,116 @@ function compareCalendar(events, saved, listed, now = Date.now()) {
   return out;
 }
 
+// ---------- Result card: one match of one shooter as a picture ----------
+// Everything on it is from the page. The picture is drawn here and goes only where the user puts it.
+function cardData(model, def, id) {
+  const s = model.shooters.get(id);
+  const m = model.rows[0] && model.rows[0].get(id);
+  if (!s || s.dq || !m || !model.stages.length || !rankOf(m, s.div) || !(pctOf(m, s.div) > 0)) return null;
+  const field = [...model.rows[0].values()].filter((r) => !model.shooters.get(r.id).dq);
+  const own = field.filter((r) => inScope(model.shooters.get(r.id), { div: s.div }));
+  const peers = own.filter((r) => model.shooters.get(r.id).cls === s.cls);
+  const rank = rankOf(m, s.div);
+  const places = [{ rank, of: own.length, label: s.div || 'overall' }];
+  if (s.cls && peers.length < own.length) places.push({ rank: 1 + peers.filter((r) => rankOf(r, s.div) && rankOf(r, s.div) < rank).length, of: peers.length, label: `Class ${s.cls}` });
+  if (own.length < field.length && m.rankAll) places.push({ rank: m.rankAll, of: field.length, label: 'overall' });
+  const hits = { A: 0, B: 0, C: 0, D: 0, M: 0, NS: 0, NPM: 0, Proc: 0 };
+  const stages = model.stages.filter((st) => !st.chrono && [...model.rows[st.level].values()].some((r) => r.shot)).map((st) => {
+    const r = model.rows[st.level].get(id);
+    if (r) Object.keys(hits).forEach((k) => { hits[k] += r.hits[k]; });
+    return { label: `S${st.n}`, pct: stagePct(model, id, st.level, s.div) };
+  });
+  const facts = Object.keys(hits).filter((k) => hits[k] > 0).map((k) => `${k} ${hits[k]}`);
+  if (model.lower) facts.push(`${resOf(m, s.div).toFixed(2)} s`, ...(m.extra ? [m.extra] : []));
+  else if (m.time > 0) facts.push(`${m.time.toFixed(2)} s`);
+  return {
+    match: String((def && def.match_name) || '').replace(/\s+/g, ' ').trim(), date: String((def && def.match_date) || '').slice(0, 10),
+    name: s.name, group: [s.div, s.cls && `Class ${s.cls}`].filter(Boolean).join(' · '), pct: pctOf(m, s.div), places, stages, facts: facts.join('  ·  '),
+  };
+}
+
+const cardText = (c) => `${c.name}, ${c.match}: ${c.pct.toFixed(2)}%, ${c.places.map((p) => `${ordinal(p.rank)} of ${p.of} ${p.label}`).join(', ')}`;
+const cardFile = (c) => `${[c.date, c.match, c.name].filter(Boolean).join(' ').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.png`;
+
+function drawCard(canvas, c) {
+  const W = 640;
+  const PAD = 28;
+  const IN = W - 2 * PAD;
+  const ctx = canvas.getContext('2d');
+  const font = (size, weight = 400) => { ctx.font = `${weight} ${size}px -apple-system,"Segoe UI",Roboto,sans-serif`; };
+  const cut = (text, width) => { // too long: end with …
+    if (ctx.measureText(text).width <= width) return text;
+    let t = [...text];
+    while (t.length && ctx.measureText(`${t.join('')}…`).width > width) t = t.slice(0, -1);
+    return `${t.join('').trimEnd()}…`;
+  };
+  font(18, 600);
+  const lines = []; // match name on at most two lines
+  c.match.split(' ').forEach((w) => {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && (lines.length === 2 || ctx.measureText(`${last} ${w}`).width <= IN)) lines[lines.length - 1] = `${last} ${w}`;
+    else lines.push(w);
+  });
+
+  const top = 40 + lines.length * 24;
+  const H = top + 390;
+  canvas.width = W * 2; // sharp on every screen
+  canvas.height = H * 2;
+  ctx.scale(2, 2);
+  const put = (text, x, y, color, align = 'left') => { ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(text, x, y); };
+  const [INK, MUTED, BRAND] = ['#1f2937', '#4b5563', '#1d4ed8'];
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = BRAND;
+  ctx.fillRect(0, 0, W, 6);
+
+  font(18, 600);
+  lines.forEach((t, i) => put(cut(t, IN), PAD, 44 + i * 24, INK));
+  font(13);
+  put(c.date, PAD, top + 6, MUTED);
+  font(26, 700);
+  put(cut(c.name, IN), PAD, top + 50, INK);
+  font(14);
+  put(cut(c.group, IN), PAD, top + 72, MUTED);
+
+  const stats = [[`${c.pct.toFixed(2)}%`, `of ${c.places[0].label} winner`]].concat(c.places.map((p) => [ordinal(p.rank), `of ${p.of} ${p.label}`]));
+  const col = IN / stats.length;
+  stats.forEach(([big, small], i) => {
+    font(30, 700);
+    put(big, PAD + i * col, top + 124, i ? INK : BRAND);
+    font(12);
+    put(cut(small, col - 10), PAD + i * col, top + 143, MUTED);
+  });
+
+  // Stage %: one bar per Stage. Tight: whole numbers, then no numbers and fewer labels
+  const base = top + 300;
+  const tall = 110;
+  const step = Math.min(100, IN / c.stages.length);
+  const bar = Math.max(3, step - Math.min(10, step * 0.25));
+  const every = Math.ceil(26 / step);
+  c.stages.forEach((st, i) => {
+    const x = PAD + i * step;
+    const mid = x + bar / 2;
+    ctx.fillStyle = '#eef2f7';
+    ctx.fillRect(x, base - tall, bar, tall);
+    const h = (tall * Math.min(100, st.pct || 0)) / 100;
+    ctx.fillStyle = '#93c5fd';
+    ctx.fillRect(x, base - h, bar, h);
+    ctx.fillStyle = BRAND;
+    if (h > 2) ctx.fillRect(x, base - h, bar, 2);
+    font(step >= 36 ? 12 : 11, 600);
+    if (step >= 22) put(st.pct === null ? '—' : st.pct.toFixed(step >= 36 ? 1 : 0), mid, base - tall - 6, INK, 'center');
+    font(11);
+    if (i % every === 0) put(st.label, mid, base + 16, MUTED, 'center');
+  });
+
+  font(13, 600);
+  put(cut(c.facts, IN), PAD, base + 48, INK);
+  font(11);
+  put('Stage bars: % of the Stage winner', PAD, H - 18, MUTED);
+  put('PractiScore Plus', W - PAD, H - 18, MUTED, 'right');
+}
+
 // ---------- Results panel CSS ----------
 const RESULTS_CSS = `
 /* % range: margin keeps the handles off "%" and the value */
@@ -838,6 +997,10 @@ table.heat{border-collapse:separate;border-spacing:0;font-size:12px;font-variant
 
 .chart text.p{font-weight:600;fill:var(--ink)}
 .say{margin:3px 0;color:var(--ink)}
+
+/* Result card: shown at half its real size */
+.card{margin:8px 0}
+.card canvas{display:block;width:100%;max-width:480px;border:1px solid var(--line);border-radius:4px}
 
 /* What if */
 .wi-grid{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;margin:6px 0}
@@ -912,6 +1075,7 @@ function resultsModule() {
     min: 0, max: 100, // % range
     showAll: false,
     trend: null, // shooter id picked in Personal trend
+    card: false, // result card open
     start: null, // Stage level picked as the start; null = automatic
     wi: { who: null, level: null, edits: {} }, // edits[shooter id][Stage level]
   };
@@ -937,6 +1101,7 @@ function resultsModule() {
     } catch (e) { return null; }
   }
   const pageScores = () => { try { return typeof scores === 'undefined' ? null : scores; } catch (e) { return null; } };
+  const pageDef = () => { try { return typeof matchDef === 'undefined' ? null : matchDef; } catch (e) { return null; } };
   /* eslint-enable no-undef */
 
   const optionKey = (sel) => {
@@ -1188,6 +1353,9 @@ tr.psp-me>td{background-color:#fef9c3!important}
         const i = Number(b.dataset.opt);
         change(b.dataset.sel, i !== 0 && s.selectedIndex === i ? 0 : i); // the active chip clears itself
       } else if (b.dataset.act === 'more') { state.showAll = !state.showAll; renderTab(); }
+      else if (b.dataset.act === 'card') { state.card = !state.card; renderTab(); }
+      else if (b.dataset.act === 'card-save') saveCard();
+      else if (b.dataset.act === 'card-copy') copyCard();
       else if (b.dataset.act === 'clear') { delete state.wi.edits[state.wi.who]; renderTab(); }
       else if (b.dataset.id) { state.trend = b.dataset.id; openTab('trend'); if (el('who')) el('who').focus(); }
     });
@@ -1218,7 +1386,7 @@ tr.psp-me>td{background-color:#fef9c3!important}
 
   // Resets the view only: "I am", the checkboxes and Hide charts stay
   function resetAll() {
-    Object.assign(state, { min: 0, max: 100, start: null, trend: null, showAll: false });
+    Object.assign(state, { min: 0, max: 100, start: null, trend: null, card: false, showAll: false });
     state.wi = { who: null, level: null, edits: {} };
     showRange();
     if (api && api.search()) api.search('');
@@ -1379,6 +1547,7 @@ tr.psp-me>td{background-color:#fef9c3!important}
     if (now) { now.dataset.for = state.tab; if (at) now.scrollTo(at[0], at[1]); }
     if (focus && el(focus)) el(focus).focus();
     if (state.tab === 'whatif') renderWhatIfOutput();
+    if (el('card')) drawCard(el('card'), card);
   }
   const note = (html) => `<p class="note">${html}</p>`;
   const fix = (v, n) => (v > 0 ? v.toFixed(n) : '—');
@@ -1524,7 +1693,6 @@ tr.psp-me>td{background-color:#fef9c3!important}
   }
 
   // Two short sentences above the chart: what the mistakes cost, and where the match turned
-  const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   function tellMatch(id, list, places) {
     const out = [];
@@ -1554,6 +1722,47 @@ tr.psp-me>td{background-color:#fef9c3!important}
     return out.map((x) => `<p class="say">${x}</p>`).join('');
   }
 
+  // Table under the chart: is it time or points that the shooters right above are better at?
+  function tellGap(id) {
+    const g = timeOrPoints(model, id, view.scope);
+    if (!g) return '';
+    const digits = g.mode === 'time' ? 2 : 1;
+    const unit = g.mode === 'time' ? 's' : 'match pts';
+    const what = g.mode === 'hf' ? 'hits' : model.type === 'idpa' ? 'points down and penalties' : 'penalties';
+    const tip = g.mode === 'hf' ? 'Points shot, with misses and penalties' : 'Seconds added to the time';
+    const num = (v) => { const t = Math.abs(v).toFixed(digits); return `${Number(t) === 0 ? '' : v > 0 ? '+' : '−'}${t}`; };
+    const cell = (v) => `<td class="${Number(v.toFixed(digits)) > 0 ? 'wi-down' : Number(v.toFixed(digits)) < 0 ? 'wi-up' : ''}">${num(v)}</td>`;
+    const part = (label, v, main) => (main ? `<b>${label} ${num(v)}</b>` : `${label} ${num(v)}`);
+    const n = g.list.length;
+    // One shooter can turn the average around, so say for how many it holds (= the red cells)
+    const better = (k) => `${g.list.filter((x) => Number(x[k].toFixed(digits)) > 0).length} of ${n}`;
+    const count = n === 1 ? '' : ` ${better('time')} were faster, ${better('hits')} had ${g.mode === 'hf' ? 'better hits' : `fewer ${what}`}.`;
+    const lead = n === 1 ? 'The shooter above leads by' : `The ${n} above lead by`;
+    const rows = g.list.map((x) => `<tr><td>${x.rank}</td><td class="l">${esc(nameOf(x.id))}</td><td>${num(x.gap)}</td>${cell(x.time)}${cell(x.hits)}</tr>`).join('');
+    return `<div id="gap"><p class="say">Time or points? ${lead} ${Math.abs(g.gap).toFixed(digits)} ${unit}${n === 1 ? '' : ' on average'}: ${part('time', g.time, g.time >= g.hits)}, ${part(what, g.hits, g.hits > g.time)}.${count}</p>
+      <div class="scroll"><table class="wi-t"><thead><tr><th>#</th><th class="l">Shooter</th><th>Ahead by</th><th>Time</th><th title="${tip}">${what[0].toUpperCase() + what.slice(1)}</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${note('Red: they are better there. Green: they are worse.')}</div>`;
+  }
+
+  // ---------- Result card ----------
+  let card = null; // what the open card shows
+  function cardHtml() {
+    if (!state.card || !card) return '';
+    const copy = window.ClipboardItem && navigator.clipboard && navigator.clipboard.write;
+    return `<div class="card"><canvas id="card" role="img" aria-label="${esc(cardText(card))}"></canvas>
+      <div class="ctl"><button type="button" class="btn" id="card-save" data-act="card-save">Download picture</button>${copy ? '<button type="button" class="btn" id="card-copy" data-act="card-copy">Copy picture</button>' : ''}<span id="card-say" aria-live="polite"></span></div></div>`;
+  }
+  const cardBlob = () => new Promise((ok, no) => { el('card').toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'); });
+  const cardSay = (text) => { if (el('card-say')) el('card-say').textContent = text; };
+  function saveCard() {
+    const name = cardFile(card);
+    cardBlob().then((b) => downloadBlob(name, b)).catch(() => cardSay('Could not make the picture.'));
+  }
+  function copyCard() { // the promise goes in unresolved: Safari wants the write inside the click
+    navigator.clipboard.write([new window.ClipboardItem({ 'image/png': cardBlob() })])
+      .then(() => cardSay('Copied.'), () => cardSay('Copy is blocked here. Use Download picture.'));
+  }
+
   function renderTrend() {
     if (!model.stages.length) return note(NO_STAGES);
     const mine = meId();
@@ -1576,10 +1785,13 @@ tr.psp-me>td{background-color:#fef9c3!important}
     const key = (color, dash, text) => `<span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4H24" stroke="${color}" stroke-width="2"${dash ? ' stroke-dasharray="5 4"' : ''}/></svg>${esc(text)}</span>`;
     const places = rankStory(model, id, view.scope, list);
     const width = Math.max(300, Math.min(760, el('body').clientWidth || 760));
-    return `<div class="ctl"><label>Shooter <select id="who">${opts}</select></label>${picker}<span>${info}</span></div>
+    card = cardData(model, pageDef(), id);
+    const cardButton = card ? `<button type="button" class="btn${state.card ? ' on' : ''}" id="card-open" data-act="card" aria-expanded="${state.card}" title="This result as a picture">Result card</button>` : '';
+    return `<div class="ctl"><label>Shooter <select id="who">${opts}</select></label>${picker}<span>${info}</span>${cardButton}</div>${cardHtml()}
       <div class="legend">${key('#1d4ed8', false, s.name)}${key('#6b7280', true, `Average of ${groupName()}`)}</div>
       ${tellMatch(id, list, places)}
-      <div class="chart scroll">${lineChart(width, list, s.name, list.map((st) => stagePct(model, id, st.level, div)), list.map((st) => at.get(st)), places)}</div>`;
+      <div class="chart scroll">${lineChart(width, list, s.name, list.map((st) => stagePct(model, id, st.level, div)), list.map((st) => at.get(st)), places)}</div>
+      ${tellGap(id)}`;
   }
 
   // ---------- Tab 4: What if ----------

@@ -40,6 +40,92 @@
                 android:text="@string/retry" />
         </LinearLayout>
 
+        <ScrollView
+            android:id="@+id/me_page"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/white"
+            android:clickable="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="24dp">
+
+                <TextView
+                    android:id="@+id/me_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@android:color/black"
+                    android:textIsSelectable="true"
+                    android:textSize="24sp" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/uspsa_number" />
+
+                <TextView
+                    android:id="@+id/me_uspsa"
+                    style="@style/Value" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/uspsa_class" />
+
+                <TextView
+                    android:id="@+id/me_class"
+                    style="@style/Value" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="24dp"
+                    android:background="#D6DBE3" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/version_app" />
+
+                <TextView
+                    android:id="@+id/version_app"
+                    style="@style/Value" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/version_userscript" />
+
+                <TextView
+                    android:id="@+id/version_userscript"
+                    style="@style/Value" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/version_layout" />
+
+                <TextView
+                    android:id="@+id/version_layout"
+                    style="@style/Value" />
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/version_webview" />
+
+                <TextView
+                    android:id="@+id/version_webview"
+                    style="@style/Value" />
+
+                <Button
+                    android:id="@+id/reload"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:text="@string/reload"
+                    android:textAllCaps="false" />
+            </LinearLayout>
+        </ScrollView>
+
         <ProgressBar
             android:id="@+id/progress"
             style="@android:style/Widget.Material.ProgressBar.Horizontal"
@@ -73,12 +159,12 @@
             android:textAllCaps="false" />
 
         <Button
-            android:id="@+id/reload"
+            android:id="@+id/me"
             style="@android:style/Widget.Material.Button.Borderless.Colored"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="@string/reload"
+            android:text="@string/me"
             android:textAllCaps="false" />
     </LinearLayout>
 </LinearLayout>

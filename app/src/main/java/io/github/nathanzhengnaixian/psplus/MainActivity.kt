@@ -22,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var error: View
+    private lateinit var mePage: View
 
     private val store by lazy { ScriptStore(applicationContext) }
     private var scripts = emptyList<String>()
@@ -84,6 +86,7 @@ class MainActivity : ComponentActivity() {
         web = findViewById(R.id.web)
         progress = findViewById(R.id.progress)
         error = findViewById(R.id.error)
+        mePage = findViewById(R.id.me_page)
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val bars = insets.getInsets(
@@ -95,13 +98,18 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
-        findViewById<Button>(R.id.dashboard).setOnClickListener { web.loadUrl(DASHBOARD) }
-        findViewById<Button>(R.id.results).setOnClickListener { web.loadUrl(RESULTS) }
+        findViewById<Button>(R.id.dashboard).setOnClickListener { open(DASHBOARD) }
+        findViewById<Button>(R.id.results).setOnClickListener { open(RESULTS) }
+        findViewById<Button>(R.id.me).setOnClickListener { showMe() }
         findViewById<Button>(R.id.reload).setOnClickListener { reload() }
         findViewById<Button>(R.id.retry).setOnClickListener { reload() }
 
         onBackPressedDispatcher.addCallback(this) {
-            if (web.canGoBack()) web.goBack() else finish()
+            when {
+                mePage.visibility == View.VISIBLE -> mePage.visibility = View.GONE
+                web.canGoBack() -> web.goBack()
+                else -> finish()
+            }
         }
 
         setUpWebView()
@@ -155,7 +163,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun open(url: String) {
+        mePage.visibility = View.GONE
+        web.loadUrl(url)
+    }
+
+    /** The app's own page. What was read last is kept, so your number also shows without a network. */
+    private fun showMe() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        fillMe(prefs.getString(ME, null))
+        mePage.visibility = View.VISIBLE
+        if (web.url?.let(Uri::parse)?.host !in HOSTS) return
+        web.evaluateJavascript(asset("me.js")) { json ->
+            if (json == null || json == "null" || isDestroyed) return@evaluateJavascript
+            prefs.edit().putString(ME, json).apply()
+            fillMe(json)
+        }
+    }
+
+    private fun fillMe(json: String?) {
+        val me = try { JSONObject(json ?: "{}") } catch (e: JSONException) { JSONObject() }
+        fun show(id: Int, text: String?, fallback: Int) {
+            findViewById<TextView>(id).text = if (text.isNullOrEmpty()) getString(fallback) else text
+        }
+        show(R.id.me_name, me.optString("name"), R.string.no_name)
+        show(R.id.me_uspsa, me.optString("uspsa"), R.string.not_found)
+        show(R.id.me_class, me.optString("classes"), R.string.not_found)
+        val scriptVersion = { name: String -> ScriptStore.version(store.read(name))?.joinToString(".") }
+        show(R.id.version_app, packageManager.getPackageInfo(packageName, 0).versionName, R.string.unknown)
+        show(R.id.version_userscript, scriptVersion(ScriptStore.USERSCRIPT), R.string.unknown)
+        show(R.id.version_layout, scriptVersion(ScriptStore.MOBILE), R.string.unknown)
+        show(R.id.version_webview, WebViewCompat.getCurrentWebViewPackage(this)?.versionName, R.string.unknown)
+    }
+
     private fun reload() {
+        mePage.visibility = View.GONE
         error.visibility = View.GONE
         if (web.url == null) web.loadUrl(DASHBOARD) else web.reload()
     }
@@ -289,6 +331,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val DASHBOARD = "https://practiscore.com/dashboard/home"
+        const val ME = "me"
         const val CHECK_EVERY = 60 * 60 * 1000L
         const val RESULTS = "https://practiscore.com/results"
         val HOSTS = setOf("practiscore.com", "www.practiscore.com")

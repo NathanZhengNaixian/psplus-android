@@ -17,7 +17,7 @@ updates the same way from the `main` branch of this repository.
 
 - Only a higher `@version` is downloaded, so raise it with every change.
 - A push to `main` reaches every phone. To take a bad version back, push the fix with a higher version.
-- Changes to Kotlin, `bridge.js` or `adblock.js` need a new APK: raise `versionCode` and `versionName`
+- Changes to Kotlin, `bridge.js`, `adblock.js` or `me.js` need a new APK: raise `versionCode` and `versionName`
   in `app/build.gradle.kts`. Replace the bundled userscript then too; it is the fallback without a network.
 
 ## How it works
@@ -26,6 +26,7 @@ updates the same way from the `main` branch of this repository.
 - `ScriptStore.kt`: script updates from GitHub.
 - `assets/bridge.js`: hands calendar, CSV, backup and picture files to the app.
 - `assets/adblock.js`: hides ads. `AD_HOSTS` in `MainActivity.kt` blocks the ad networks.
+- `assets/me.js`: reads your name, USPSA number and Class for the app's own page, **Me**.
 - `assets/mobile.js`: phone layout for the site's pages.
 - `assets/practiscore-plus.user.js`: the unmodified userscript.
 
