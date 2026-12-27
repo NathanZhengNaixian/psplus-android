@@ -47,8 +47,34 @@
     });
   }
 
+  // NAV: the site's fixed top bar is 50.8px high; 50 leaves no gap below it.
+  const NAV = 50;
+  const RESULTS = `
+    #resultPanel{padding:8px}
+    /* Less above the PS+ panel. The table scrolls by finger, so the site's scroll bar is not needed. */
+    #selectionHolder{padding:6px;margin-bottom:6px}
+    #selectionHolder+.col-xs-12{padding:0}
+    #selectionHolder+.col-xs-12>.text-right,#selectionHolder+.col-xs-12>:not(.help-block){display:none}
+    #selectionHolder+.col-xs-12>.help-block{padding:0 4px;margin:0;font-size:12px;line-height:1.5}
+    #mainResultsDiv{margin-left:-8px;margin-right:-8px}
+    #mainResultsTable_wrapper>.row{margin:0}
+    #mainResultsTable_wrapper>.row>[class*="col-"]{padding:0}
+    #mainResultsTable_wrapper>.row:first-child>.col-xs-9{width:100%;padding:0 8px}
+    #mainResultsTable_filter label{display:flex;align-items:center;gap:8px;margin:4px 0}
+    #mainResultsTable_filter input{flex:1;margin:0}
+    /* Narrower names. DataTables copies this width to its fixed column. */
+    .DTFC_ScrollWrapper tr>:first-child{min-width:150px;max-width:150px;white-space:normal;overflow-wrap:anywhere}
+    .DTFC_ScrollWrapper th{padding-right:5px!important}
+    .DTFC_LeftBodyLiner{width:100%!important}
+    /* Both header parts stay below the top bar while the page scrolls */
+    .dataTables_scrollHead,.DTFC_LeftHeadWrapper{position:sticky!important;top:${NAV}px!important;z-index:3;background:#fff}
+    .DTFC_LeftWrapper{height:100%!important}
+    .DTFC_LeftHeadWrapper{z-index:4}
+  `;
+
   const PAGES = [
     [/^\/dashboard(\/|$)/i, DASHBOARD, eventCards],
+    [/^\/results\//i, RESULTS],
   ];
   const page = PAGES.find(([path]) => path.test(location.pathname));
   if (!page) return;

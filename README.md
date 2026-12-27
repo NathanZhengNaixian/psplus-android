@@ -19,7 +19,7 @@ Replace `app/src/main/assets/practiscore-plus.user.js` with the new release, the
 - `MainActivity.kt`: the WebView, sign-in cookie, file export and links to other sites.
 - `assets/bridge.js`: hands calendar, CSV and backup files to the app.
 - `assets/adblock.js`: hides ads. `AD_HOSTS` in `MainActivity.kt` blocks the ad networks.
-- `assets/mobile.js`: phone layout for the Dashboard.
+- `assets/mobile.js`: phone layout for the site's pages.
 - `assets/practiscore-plus.user.js`: the unmodified userscript.
 
 The sign-in cookie and saved results stay on the phone. The app has no server and no analytics.
