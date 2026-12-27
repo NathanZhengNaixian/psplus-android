@@ -11,18 +11,26 @@ From a terminal: `gradlew.bat installDebug` (Windows) or `./gradlew installDebug
 
 ## Update the userscript
 
-Replace `app/src/main/assets/practiscore-plus.user.js` with the new release, then raise
-`versionCode` and `versionName` in `app/build.gradle.kts`.
+Nothing to do: the app looks for a new `practiscore-plus.user.js` on the `main` branch of its
+repository when it opens, at most once an hour, and uses it from the next page on. `mobile.js`
+updates the same way from the `main` branch of this repository.
+
+- Only a higher `@version` is downloaded, so raise it with every change.
+- A push to `main` reaches every phone. To take a bad version back, push the fix with a higher version.
+- Changes to Kotlin, `bridge.js` or `adblock.js` need a new APK: raise `versionCode` and `versionName`
+  in `app/build.gradle.kts`. Replace the bundled userscript then too; it is the fallback without a network.
 
 ## How it works
 
 - `MainActivity.kt`: the WebView, sign-in cookie, file export and links to other sites.
-- `assets/bridge.js`: hands calendar, CSV and backup files to the app.
+- `ScriptStore.kt`: script updates from GitHub.
+- `assets/bridge.js`: hands calendar, CSV, backup and picture files to the app.
 - `assets/adblock.js`: hides ads. `AD_HOSTS` in `MainActivity.kt` blocks the ad networks.
 - `assets/mobile.js`: phone layout for the site's pages.
 - `assets/practiscore-plus.user.js`: the unmodified userscript.
 
-The sign-in cookie and saved results stay on the phone. The app has no server and no analytics.
+The sign-in cookie and saved results stay on the phone. The app has no server of its own and no analytics;
+it downloads script updates from GitHub.
 
 ## License
 

@@ -1,3 +1,5 @@
+// @version      1.0.0
+// Raise it with every change: phones only download a higher version.
 // Phone layout for the PractiScore pages, only used by the app. The site's tables never wrap on
 // small screens and nested boxes waste the width, so names and tags were cut off.
 (() => {

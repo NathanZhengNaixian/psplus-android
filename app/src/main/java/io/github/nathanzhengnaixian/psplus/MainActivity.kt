@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -29,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONException
@@ -36,6 +39,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
 
@@ -43,22 +47,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var error: View
 
-    private val userscript by lazy {
-        listOf("bridge.js", "adblock.js", "mobile.js").joinToString("") { asset(it) + "\n" } +
-            runWhenReady(asset("practiscore-plus.user.js"))
-    }
+    private val store by lazy { ScriptStore(applicationContext) }
+    private var scripts = emptyList<String>()
+    private val handlers = mutableListOf<ScriptHandler>()
+    private var lastCheck = 0L
     private var injectOnFinish = false // only for old WebViews without document start scripts
 
-    private var pendingText: String? = null
+    private var pendingData: ByteArray? = null
     private var pendingFiles: ValueCallback<Array<Uri>>? = null
 
     private val saveFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
-        val text = pendingText
-        pendingText = null
-        if (result.resultCode == RESULT_OK && uri != null && text != null) {
+        val data = pendingData
+        pendingData = null
+        if (result.resultCode == RESULT_OK && uri != null && data != null) {
             try {
-                contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: throw IOException()
+                contentResolver.openOutputStream(uri)?.use { it.write(data) } ?: throw IOException()
                 toast(R.string.saved)
             } catch (e: IOException) {
                 toast(R.string.save_failed)
@@ -125,10 +129,29 @@ class MainActivity : ComponentActivity() {
                 if (isMainFrame) message.data?.let(::export)
             }
         }
+        loadScripts()
+    }
+
+    /** Takes effect on the next page load. Separate scripts, so an error in one does not stop the others. */
+    private fun loadScripts() {
+        scripts = listOf(asset("bridge.js"), asset("adblock.js"), store.read(ScriptStore.MOBILE), runWhenReady(store.read(ScriptStore.USERSCRIPT)))
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(web, userscript, ORIGINS)
+            handlers.forEach { it.remove() }
+            handlers.clear()
+            scripts.mapTo(handlers) { WebViewCompat.addDocumentStartJavaScript(web, it, ORIGINS) }
         } else {
             injectOnFinish = true
+        }
+    }
+
+    /** Looks for new scripts on GitHub in the background, at most once an hour. */
+    override fun onStart() {
+        super.onStart()
+        val now = SystemClock.elapsedRealtime()
+        if (lastCheck != 0L && now - lastCheck < CHECK_EVERY) return
+        lastCheck = now
+        thread {
+            if (store.update()) runOnUiThread { if (!isDestroyed) loadScripts() }
         }
     }
 
@@ -142,12 +165,12 @@ class MainActivity : ComponentActivity() {
         val file = try { JSONObject(json) } catch (e: JSONException) { return }
         val name = file.optString("name").replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifEmpty { "export.txt" }
         val type = file.optString("type").substringBefore(';').ifEmpty { "text/plain" }
-        val text = file.optString("text")
+        val data = try { Base64.decode(file.optString("base64"), Base64.DEFAULT) } catch (e: IllegalArgumentException) { return }
 
         if (type == "text/calendar") {
             try {
                 val out = File(File(cacheDir, "exports").apply { mkdirs() }, name)
-                out.writeText(text)
+                out.writeBytes(data)
                 val uri = FileProvider.getUriForFile(this, "$packageName.files", out)
                 startActivity(
                     Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
@@ -160,7 +183,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
-        pendingText = text
+        pendingData = data
         try {
             saveFile.launch(
                 Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -169,7 +192,7 @@ class MainActivity : ComponentActivity() {
                     .putExtra(Intent.EXTRA_TITLE, name),
             )
         } catch (e: ActivityNotFoundException) {
-            pendingText = null
+            pendingData = null
             toast(R.string.no_app)
         }
     }
@@ -221,7 +244,7 @@ class MainActivity : ComponentActivity() {
         override fun onPageFinished(view: WebView, url: String?) {
             if (!failed) error.visibility = View.GONE
             val uri = url?.let(Uri::parse)
-            if (injectOnFinish && uri?.scheme == "https" && uri.host in HOSTS) view.evaluateJavascript(userscript, null)
+            if (injectOnFinish && uri?.scheme == "https" && uri.host in HOSTS) scripts.forEach { view.evaluateJavascript(it, null) }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, err: WebResourceError) {
@@ -266,6 +289,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val DASHBOARD = "https://practiscore.com/dashboard/home"
+        const val CHECK_EVERY = 60 * 60 * 1000L
         const val RESULTS = "https://practiscore.com/results"
         val HOSTS = setOf("practiscore.com", "www.practiscore.com")
         val ORIGINS = setOf("https://practiscore.com", "https://www.practiscore.com")
