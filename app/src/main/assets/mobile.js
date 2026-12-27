@@ -72,18 +72,40 @@
     .DTFC_LeftHeadWrapper{z-index:4}
   `;
 
+  // Stage heat map: names wrap instead of being cut off, four Stages fit next to them, and the box
+  // is low enough to leave room for scrolling the page itself.
+  const HEAT_MAP = `
+    .heat .nm{min-width:112px;max-width:112px}
+    .nmb{white-space:normal;line-height:1.2;overflow-wrap:anywhere}
+    .hscroll{max-height:55vh}
+  `;
+
+  const onPhone = (css) => {
+    const style = document.createElement('style');
+    style.textContent = `@media (max-width:767px){${css}}`;
+    return style;
+  };
+  // The userscript's panels are open shadow roots, which page CSS cannot reach: add a style inside.
+  function stylePanel(id, css) {
+    const add = () => {
+      const host = document.getElementById(id);
+      if (!host || !host.shadowRoot) return false;
+      host.shadowRoot.append(onPhone(css));
+      return true;
+    };
+    if (!add()) new MutationObserver((_, o) => { if (add()) o.disconnect(); }).observe(document.body, { childList: true, subtree: true });
+  }
+
   const PAGES = [
     [/^\/dashboard(\/|$)/i, DASHBOARD, eventCards],
-    [/^\/results\//i, RESULTS],
+    [/^\/results\//i, RESULTS, () => stylePanel('psplus', HEAT_MAP)],
   ];
   const page = PAGES.find(([path]) => path.test(location.pathname));
   if (!page) return;
   const [, css, ready] = page;
 
   const start = () => {
-    const style = document.createElement('style');
-    style.textContent = `@media (max-width:767px){${GUTTERS}${css}}`;
-    document.head.append(style);
+    document.head.append(onPhone(GUTTERS + css));
     if (ready) ready();
   };
   // At document start the page is still empty. This runs before the userscript.
