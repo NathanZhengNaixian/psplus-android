@@ -105,6 +105,32 @@
                     android:text="@string/edit"
                     android:textAllCaps="false" />
 
+                <Button
+                    android:id="@+id/show"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/show"
+                    android:textAllCaps="false" />
+
+                <TextView
+                    style="@style/Label"
+                    android:layout_marginTop="0dp"
+                    android:text="@string/show_hint" />
+
+                <Button
+                    android:id="@+id/dislike"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/dislike"
+                    android:textAllCaps="false" />
+
+                <TextView
+                    android:id="@+id/disliked"
+                    style="@style/Label"
+                    android:layout_marginTop="0dp" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -186,6 +212,11 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="8sp"
+            android:autoSizeTextType="uniform"
+            android:maxLines="1"
+            android:paddingHorizontal="4dp"
             android:text="@string/dashboard"
             android:textAllCaps="false" />
 
@@ -195,6 +226,11 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="8sp"
+            android:autoSizeTextType="uniform"
+            android:maxLines="1"
+            android:paddingHorizontal="4dp"
             android:text="@string/results"
             android:textAllCaps="false" />
 
@@ -204,6 +240,11 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="8sp"
+            android:autoSizeTextType="uniform"
+            android:maxLines="1"
+            android:paddingHorizontal="4dp"
             android:text="@string/me"
             android:textAllCaps="false" />
     </LinearLayout>

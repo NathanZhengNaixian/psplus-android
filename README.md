@@ -18,7 +18,7 @@ and opens the app anew with the newest scripts.
 
 - Only a higher `@version` is downloaded, so raise it with every change.
 - A push to `main` reaches every phone. To take a bad version back, push the fix with a higher version.
-- Changes to Kotlin, `bridge.js`, `adblock.js` or `me.js` need a new APK: raise `versionCode` and `versionName`
+- Changes to Kotlin, `bridge.js`, `adblock.js`, `features.js`, `register.js` or `me.js` need a new APK: raise `versionCode` and `versionName`
   in `app/build.gradle.kts`. Replace the bundled userscript then too; it is the fallback without a network.
 
 ## How it works
@@ -31,6 +31,13 @@ and opens the app anew with the newest scripts.
   What you type there with Edit is used instead.
 - `UspsaActivity.kt`, `assets/uspsa.js`: each user reads only their own number. One tap on **Me**
   opens your own page on uspsa.org in a separate WebView, reads Division and Class and saves them after you confirm.
+  `UspsaAge.kt`: when the app opens, one short reminder after four weeks and a question after two months.
+- `assets/register.js`: on the registration form of a USPSA match, shows your number with a button to fill it in and
+  picks your Class when you choose a Division. It never sends the form.
+- `Features.kt`, `assets/features.js`: hides the parts of PractiScore Plus you switched off on **Me**. A new part
+  needs its key in both files and shows by itself until then.
+- **Divisions I don't like** on **Me** is saved for the userscript as `psplus_hideDivs`. The userscript (0.4.6 or newer) hides
+  them in USPSA results and works out the numbers without them.
 - `assets/mobile.js`: phone layout for the site's pages.
 - `assets/practiscore-plus.user.js`: the unmodified userscript.
 

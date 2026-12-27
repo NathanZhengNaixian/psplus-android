@@ -28,4 +28,12 @@ class ClassesTest {
         assertEquals(mapOf("Other" to "B"), Classes.convert("B", found))
         assertEquals(mapOf("Open" to "C", "Other" to "GM soon, open: D"), Classes.convert("Open: C\nGM soon\nopen: D", found))
     }
+
+    @Test fun sameMemberNumber() {
+        assertEquals(true, Classes.sameNumber("A000001", "TY000001"))
+        assertEquals(true, Classes.sameNumber("a-000001", "A000001"))
+        assertEquals(true, Classes.sameNumber("", " "))
+        assertEquals(false, Classes.sameNumber("A000001", "A000002"))
+        assertEquals(false, Classes.sameNumber("A000001", ""))
+    }
 }

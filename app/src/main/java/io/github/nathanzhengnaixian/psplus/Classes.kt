@@ -49,5 +49,11 @@ object Classes {
     /** Typed wins in its own Division only. */
     fun merge(found: Map<String, String>, typed: Map<String, String>) = found + typed
 
+    /** "A000001", "TY000001" and "a-000001" are one member: clubs type the letters in many ways. */
+    fun sameNumber(a: String, b: String): Boolean {
+        val (x, y) = listOf(a, b).map { it.filter(Char::isDigit) }
+        return if (x.isEmpty() && y.isEmpty()) a.trim().equals(b.trim(), ignoreCase = true) else x == y
+    }
+
     fun text(classes: Map<String, String>) = classes.entries.joinToString("\n") { "${it.key}: ${it.value}" }
 }
