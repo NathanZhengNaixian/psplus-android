@@ -13,6 +13,12 @@ class ClassesTest {
         assertEquals("Carry Optics: A\nOpen: C\nRevolver: D", Classes.text(Classes.merge(later, typed)))
     }
 
+    @Test fun onlyKnownLinesFromAPage() {
+        val page = "Name: A\nOpen: C\nCarry Optics: B\nLimited-10: U\nOpen: D\n1/2/27: M\nPCC: Q"
+        assertEquals("Carry Optics: B\nOpen: C\nLimited 10: U", Classes.text(Classes.known(page)))
+        assertEquals(emptyMap<String, String>(), Classes.known(""))
+    }
+
     @Test fun oldTextIsConverted() {
         assertEquals(mapOf("Open" to "C"), Classes.convert("Carry Optics: B\nOpen: C", found))
         assertEquals(mapOf("Limited Optics" to "M", "PCC" to "A"), Classes.convert("lo：m\n\n PCC a ", found))

@@ -13,7 +13,8 @@ object Classes {
 
     private val SHORT = mapOf(
         "co" to "Carry Optics", "lo" to "Limited Optics", "opn" to "Open", "pistol caliber carbine" to "PCC", "lim" to "Limited",
-        "ltd" to "Limited", "prod" to "Production", "ss" to "Single Stack", "l10" to "Limited 10", "rev" to "Revolver",
+        "ltd" to "Limited", "prod" to "Production", "ss" to "Single Stack", "l10" to "Limited 10", "limited-10" to "Limited 10", "limited10" to "Limited 10",
+        "rev" to "Revolver",
     )
     private val WITH_COLON = Regex("""^(.+?)\s*[:：]\s*(.+)$""")
     private val WITHOUT_COLON = Regex("""^(.+?)\s+(${ALL.joinToString("|")})$""", RegexOption.IGNORE_CASE)
@@ -36,6 +37,11 @@ object Classes {
         }
         return out
     }
+
+    /** Lines read from a page: only Divisions and Classes that exist, and the first line of each Division. */
+    fun known(lines: String): Map<String, String> =
+        lines.lines().reversed().flatMap { parse(it).entries }.filter { it.key in DIVISIONS && it.value in ALL }
+            .associate { it.key to it.value }.let { all -> DIVISIONS.filter { it in all }.associateWith { all.getValue(it) } }
 
     /** Version 0.1.4 kept the whole field as one text. What equals the found Class was not typed. */
     fun convert(old: String, found: Map<String, String>) = parse(old).filter { (div, cls) -> found[div] != cls }

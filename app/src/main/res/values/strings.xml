@@ -9,6 +9,17 @@
     <string name="edit_hint">An empty field and \"auto\" follow your PractiScore matches. Only this page changes, not your PractiScore account.</string>
     <string name="from_matches">%s (auto)</string>
     <string name="no_class">–</string>
+    <string name="close">Close</string>
+    <string name="uspsa_button">Read my Classes from USPSA</string>
+    <string name="uspsa_only_own">Only for your own USPSA number.</string>
+    <string name="uspsa_no_number">Add your USPSA number with Edit first.</string>
+    <string name="uspsa_date">Read from USPSA on %s</string>
+    <string name="uspsa_loading">Opening your page on uspsa.org…</string>
+    <string name="uspsa_check">USPSA asks for a check. Please do it yourself.</string>
+    <string name="uspsa_refused">The USPSA page did not open here. Use Edit on the page Me instead.</string>
+    <string name="uspsa_nothing">No Classes found yet. Tap Read when you see them.</string>
+    <string name="uspsa_found">Found on your USPSA page</string>
+    <string name="uspsa_read">Read</string>
     <string name="save">Save</string>
     <string name="name">Name</string>
     <string name="uspsa_number">USPSA number</string>

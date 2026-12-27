@@ -78,11 +78,30 @@
                     android:id="@+id/me_class"
                     style="@style/Value" />
 
+                <TextView
+                    android:id="@+id/uspsa_date"
+                    style="@style/Label"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/uspsa"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/uspsa_button"
+                    android:textAllCaps="false" />
+
+                <TextView
+                    style="@style/Label"
+                    android:layout_marginTop="0dp"
+                    android:text="@string/uspsa_only_own" />
+
                 <Button
                     android:id="@+id/edit"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="4dp"
                     android:text="@string/edit"
                     android:textAllCaps="false" />
 

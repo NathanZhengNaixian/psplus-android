@@ -46,6 +46,8 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.text.DateFormat
+import java.util.Date
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
@@ -75,6 +77,18 @@ class MainActivity : ComponentActivity() {
             } catch (e: IOException) {
                 toast(R.string.save_failed)
             }
+        }
+    }
+
+    /** Division and Class from your USPSA page, after you confirmed them. */
+    private val readUspsa = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val classes = result.data?.getStringExtra(UspsaActivity.CLASSES)
+        if (result.resultCode == RESULT_OK && classes != null) {
+            getPreferences(MODE_PRIVATE).edit()
+                .putString(USPSA_CLASSES, classes)
+                .putString(USPSA_DATE, DateFormat.getDateInstance().format(Date()))
+                .apply()
+            fillMe()
         }
     }
 
@@ -108,6 +122,10 @@ class MainActivity : ComponentActivity() {
         findViewById<Button>(R.id.results).setOnClickListener { open(RESULTS) }
         findViewById<Button>(R.id.me).setOnClickListener { showMe() }
         findViewById<Button>(R.id.edit).setOnClickListener { editMe() }
+        findViewById<Button>(R.id.uspsa).setOnClickListener {
+            val visit = UspsaActivity.open(this, mine("uspsa", found()).trim())
+            if (visit != null) readUspsa.launch(visit) else toast(R.string.uspsa_no_number)
+        }
         findViewById<Button>(R.id.reload).setOnClickListener { reload() }
         findViewById<Button>(R.id.retry).setOnClickListener { reload() }
 
@@ -182,7 +200,9 @@ class MainActivity : ComponentActivity() {
         if (web.url?.let(Uri::parse)?.host !in HOSTS) return
         web.evaluateJavascript(asset("me.js")) { json ->
             if (json == null || json == "null" || isDestroyed) return@evaluateJavascript
+            val before = mine("uspsa", found())
             getPreferences(MODE_PRIVATE).edit().putString(ME, json).apply()
+            forgetUspsaUnless(before)
             fillMe()
         }
     }
@@ -195,7 +215,16 @@ class MainActivity : ComponentActivity() {
     private fun mine(key: String, found: JSONObject) =
         getPreferences(MODE_PRIVATE).getString(TYPED + key, null) ?: found.optString(key)
 
-    private fun foundClasses(found: JSONObject) = Classes.parse(found.optString("classes"))
+    /** Your matches, and over them what you last read from USPSA. */
+    private fun foundClasses(found: JSONObject) =
+        Classes.merge(Classes.parse(found.optString("classes")), Classes.parse(getPreferences(MODE_PRIVATE).getString(USPSA_CLASSES, null) ?: ""))
+
+    /** Another member number: the Classes read from USPSA belong to somebody else. */
+    private fun forgetUspsaUnless(number: String) {
+        if (!mine("uspsa", found()).equals(number, ignoreCase = true)) {
+            getPreferences(MODE_PRIVATE).edit().remove(USPSA_CLASSES).remove(USPSA_DATE).apply()
+        }
+    }
 
     /** The Classes you chose yourself, one per Division. The other Divisions keep following your matches. */
     private fun typedClasses(found: JSONObject): Map<String, String> {
@@ -244,7 +273,9 @@ class MainActivity : ComponentActivity() {
                     if (text.isEmpty() || text == found.optString(key)) prefs.remove(TYPED + key) else prefs.putString(TYPED + key, text)
                 }
                 val classes = rows.filterValues { it.selectedItemPosition > 0 }.mapValues { it.value.selectedItem.toString() }
+                val before = mine("uspsa", found)
                 prefs.putString(CLASSES, JSONObject(classes).toString()).apply()
+                forgetUspsaUnless(before)
                 fillMe()
             }
             .create().apply {
@@ -268,6 +299,11 @@ class MainActivity : ComponentActivity() {
         show(R.id.me_name, mine("name", found), R.string.no_name)
         show(R.id.me_uspsa, mine("uspsa", found), R.string.not_found)
         show(R.id.me_class, Classes.text(Classes.merge(foundClasses(found), typedClasses(found))), R.string.not_found)
+        findViewById<TextView>(R.id.uspsa_date).apply {
+            val date = getPreferences(MODE_PRIVATE).getString(USPSA_DATE, null)
+            visibility = if (date == null) View.GONE else View.VISIBLE
+            text = getString(R.string.uspsa_date, date)
+        }
         val scriptVersion = { name: String -> ScriptStore.version(store.read(name))?.joinToString(".") }
         show(R.id.version_app, packageManager.getPackageInfo(packageName, 0).versionName, R.string.unknown)
         show(R.id.version_userscript, scriptVersion(ScriptStore.USERSCRIPT), R.string.unknown)
@@ -414,6 +450,8 @@ class MainActivity : ComponentActivity() {
         const val TYPED = "typed_"
         const val OLD_CLASSES = "typed_classes" // one text, only in 0.1.4
         const val CLASSES = "my_classes"
+        const val USPSA_CLASSES = "uspsa_classes"
+        const val USPSA_DATE = "uspsa_date"
         const val CHECK_EVERY = 60 * 60 * 1000L
         const val RESULTS = "https://practiscore.com/results"
         val HOSTS = setOf("practiscore.com", "www.practiscore.com")

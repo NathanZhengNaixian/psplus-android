@@ -28,6 +28,8 @@ updates the same way from the `main` branch of this repository.
 - `assets/adblock.js`: hides ads. `AD_HOSTS` in `MainActivity.kt` blocks the ad networks.
 - `assets/me.js`: reads your name, USPSA number and Class for the app's own page, **Me**.
   What you type there with Edit is used instead.
+- `UspsaActivity.kt`, `assets/uspsa.js`: each user reads only their own number. One tap on **Me**
+  opens your own page on uspsa.org in a separate WebView, reads Division and Class and saves them after you confirm.
 - `assets/mobile.js`: phone layout for the site's pages.
 - `assets/practiscore-plus.user.js`: the unmodified userscript.
 
