@@ -1,4 +1,4 @@
-// @version      1.0.0
+// @version      1.0.1
 // Raise it with every change: phones only download a higher version.
 // Phone layout for the PractiScore pages, only used by the app. The site's tables never wrap on
 // small screens and nested boxes waste the width, so names and tags were cut off.
@@ -81,6 +81,10 @@
     .nmb{white-space:normal;line-height:1.2;overflow-wrap:anywhere}
     .hscroll{max-height:55vh}
   `;
+  // Personal trend, "Time or points?": in IDPA the long last heading pushed its column off the screen.
+  const TREND = `
+    #gap th{white-space:normal;vertical-align:bottom}
+  `;
 
   const SQUADDING = `
     /* Less above the PS+ panel */
@@ -135,7 +139,7 @@
 
   const PAGES = [
     [/^\/dashboard(\/|$)/i, DASHBOARD, eventCards],
-    [/^\/results\//i, RESULTS, () => stylePanel('psplus', HEAT_MAP)],
+    [/^\/results\//i, RESULTS, () => stylePanel('psplus', HEAT_MAP + TREND)],
     [/^\/[^/]+\/squadding\/?$/i, SQUADDING, squadPage],
   ];
   const page = PAGES.find(([path]) => path.test(location.pathname));
