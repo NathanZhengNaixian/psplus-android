@@ -80,6 +80,41 @@
     .hscroll{max-height:55vh}
   `;
 
+  const SQUADDING = `
+    /* Less above the PS+ panel */
+    .panel-heading h2{font-size:22px}
+    .panel-heading h2>.pull-right{float:none!important;display:block;font-size:15px;line-height:1.3}
+    .panel-heading h2 small{font-size:inherit;line-height:inherit}
+    .panel>.panel-body{padding:8px}
+    .panel>.panel-body>li{list-style:none;font-size:13px}
+    .panel-body .panel-heading{padding:4px 0}
+    .panel>.panel-body>.psm-none{display:none}
+    /* Two equal columns, or one on a very narrow screen, with a line above every squad */
+    .squadding{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:0 4px}
+    .squadding>.squadBox{width:auto;min-width:0;padding:8px 4px 12px;border-top:1px solid #d6dbe3;overflow-wrap:anywhere}
+    .squadBox>.psp-sq-line+br{display:none}
+  `;
+  const SQUAD_PANEL = `
+    /* Division and Class: one row each that scrolls sideways, like on the results page */
+    .row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding:3px 12px 3px 0;margin-top:4px}
+    .row .lab,.row .chip{flex:none}
+    /* Both mix columns fit */
+    th,td{padding-left:4px;padding-right:4px}
+    th{white-space:normal}
+    td:first-child,th:first-child{padding:0}
+    .stack{min-width:50px}
+  `;
+  // "Hover over names to see their Division": there is no hover on a phone, and PS+ shows both.
+  function squadPage() {
+    document.querySelectorAll('.panel-body>.alert-info').forEach((el) => {
+      if (/^\W*hover over names/i.test(el.textContent)) el.classList.add('psm-none');
+    });
+    document.querySelectorAll('.panel-body>li').forEach((el) => { // an empty bullet above the print links
+      if (!el.children.length && !el.textContent.trim()) el.classList.add('psm-none');
+    });
+    stylePanel('psplus-squad', SQUAD_PANEL);
+  }
+
   const onPhone = (css) => {
     const style = document.createElement('style');
     style.textContent = `@media (max-width:767px){${css}}`;
@@ -99,6 +134,7 @@
   const PAGES = [
     [/^\/dashboard(\/|$)/i, DASHBOARD, eventCards],
     [/^\/results\//i, RESULTS, () => stylePanel('psplus', HEAT_MAP)],
+    [/^\/[^/]+\/squadding\/?$/i, SQUADDING, squadPage],
   ];
   const page = PAGES.find(([path]) => path.test(location.pathname));
   if (!page) return;
