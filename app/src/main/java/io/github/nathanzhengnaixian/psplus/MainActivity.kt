@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
             if (visit != null) readUspsa.launch(visit) else toast(R.string.uspsa_no_number)
         }
         findViewById<Button>(R.id.reload).setOnClickListener { reload() }
+        findViewById<Button>(R.id.relaunch).setOnClickListener { relaunch(it as Button) }
         findViewById<Button>(R.id.retry).setOnClickListener { reload() }
 
         onBackPressedDispatcher.addCallback(this) {
@@ -315,6 +316,23 @@ class MainActivity : ComponentActivity() {
         mePage.visibility = View.GONE
         error.visibility = View.GONE
         if (web.url == null) web.loadUrl(DASHBOARD) else web.reload()
+    }
+
+    /**
+     * Gets new scripts first, then opens the app anew, so the first page already uses them. The process stays:
+     * ending it could lose what the page has just put into localStorage.
+     */
+    private fun relaunch(button: Button) {
+        button.isEnabled = false
+        button.setText(R.string.relaunching)
+        thread {
+            store.update()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                CookieManager.getInstance().flush()
+                startActivity(Intent.makeRestartActivityTask(componentName))
+            }
+        }
     }
 
     /** A file made by the userscript: calendar files open in a calendar app, the rest is saved. */

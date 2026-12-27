@@ -26,6 +26,9 @@
     <string name="uspsa_class">Class</string>
     <string name="not_found">Not found yet. Open one of your USPSA matches in Results once, or tap Edit.</string>
     <string name="unknown">Unknown</string>
+    <string name="relaunch">Relaunch app</string>
+    <string name="relaunching">Looking for updates…</string>
+    <string name="relaunch_hint">Gets the newest PractiScore Plus and phone layout first. A new app version still needs a new APK.</string>
     <string name="version_app">App version</string>
     <string name="version_userscript">PractiScore Plus version</string>
     <string name="version_layout">Phone layout version</string>

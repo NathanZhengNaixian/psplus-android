@@ -2,7 +2,7 @@
 // @name         PractiScore Plus
 // @namespace    https://github.com/naixian/ps-plus
 // @license      GPL-3.0-or-later
-// @version      0.4.4
+// @version      0.4.5
 // @description  Makes PractiScore result and squadding pages easier to read. Results: data bars, match type detection, Division and Class chips, % range slider, rank chart, instant Stage heat map, personal trend, what your mistakes cost and What if. Squadding and registration: Division and Class of every shooter, squad suggestions, friends, open-slot watch. Dashboard: your Division, squad, results and calendar. No third-party requests.
 // @match        https://practiscore.com/results/*
 // @match        https://www.practiscore.com/results/*
@@ -595,29 +595,44 @@ function rankStory(model, id, scope, stages) {
 // Splits the gap to the shooters right above into time and hits (points shot, with misses and penalties).
 // Hit factor = points / time, so neither part stands alone: each is the mean of changing it first and changing
 // it last. The two parts then add up to the official gap. Positive = they are better there.
+// A Stage where nobody has a time (Fixed Time) can only differ in hits, so all of its official gap goes there.
 // People without a result on every Stage, or whose gap the Stages do not explain, are left out.
+// Returns null when there is nothing to say, { why, stages } when it cannot be split.
 function timeOrPoints(model, id, scope, count = 5) {
-  const mode = whatIfMode(model);
   const div = (scope && scope.div) || '';
   const me = model.shooters.get(id);
   const match = model.rows[0].get(id);
-  if (!mode || !me || me.dq || !match || !rankOf(match, div) || (div && me.div !== div)) return null;
-  if (mode === 'time' && !/^(timeplus|idpa)$/.test(model.type)) return null; // Steel Challenge is time only
-  const stages = model.stages.filter((st) => !st.chrono && [...model.rows[st.level].values()].some((r) => r.shot))
-    .map((st) => {
-      const top = Math.max(0, ...[...model.rows[st.level].values()].filter((r) => !div || model.shooters.get(r.id).div === div).map((r) => resOf(r, div)));
-      const { hf } = stageBest(model, st.level, div);
-      return { level: st.level, perHf: hf > 0 ? top / hf : 0 }; // match points for one hit factor
-    });
+  if (!/^(uspsa_p|timeplus|idpa)$/.test(model.type)) return null; // Steel Challenge is time only
+  if (!me || me.dq || !match || !rankOf(match, div) || (div && me.div !== div)) return null;
+  const above = [...model.rows[0].values()]
+    .filter((r) => { const s = model.shooters.get(r.id); return !s.dq && inScope(s, scope) && rankOf(r, div) && rankOf(r, div) < rankOf(match, div); })
+    .sort((a, b) => rankOf(b, div) - rankOf(a, div));
+  if (!above.length) return null;
+
+  const mode = model.lower ? 'time' : 'hf';
+  const some = (st, test) => [...model.rows[st.level].values()].some(test);
+  const shot = model.stages.filter((st) => !st.chrono && some(st, (r) => r.shot));
+  const untimed = mode === 'hf' ? shot.filter((st) => !some(st, (r) => r.time > 0)) : [];
+  const odd = shot.filter((st) => !untimed.includes(st) && !some(st, mode === 'hf' ? (r) => r.hf > 0 && r.time > 0 : (r) => r.time > 0));
+  if (odd.length || !shot.length) return { why: 'scoring', stages: odd };
+  const missed = shot.filter((st) => { const r = model.rows[st.level].get(id); return !r || !r.shot || !(r.time > 0 || untimed.includes(st)); });
+  if (missed.length) return { why: 'missed', stages: missed };
+  const stages = shot.map((st) => {
+    const top = Math.max(0, ...[...model.rows[st.level].values()].filter((r) => !div || model.shooters.get(r.id).div === div).map((r) => resOf(r, div)));
+    const { hf } = stageBest(model, st.level, div);
+    return { level: st.level, untimed: untimed.includes(st), perHf: hf > 0 ? top / hf : 0 }; // match points for one hit factor
+  });
   const split = (r) => {
     const gap = model.lower ? resOf(match, div) - resOf(r, div) : resOf(r, div) - resOf(match, div);
     let time = 0;
     let hits = 0;
-    for (const { level, perHf } of stages) {
+    for (const { level, perHf, untimed: noTime } of stages) {
       const a = model.rows[level].get(id);
       const b = model.rows[level].get(r.id);
-      if (!a || !b || !a.shot || !b.shot || !(a.time > 0) || !(b.time > 0)) return null;
-      if (mode === 'time') {
+      if (!b || !b.shot || !(b.time > 0 || noTime)) return null;
+      if (noTime) {
+        hits += resOf(b, div) - resOf(a, div);
+      } else if (mode === 'time') {
         time += a.time - b.time;
         hits += (a.resAll - a.time) - (b.resAll - b.time);
       } else {
@@ -629,12 +644,10 @@ function timeOrPoints(model, id, scope, count = 5) {
     if (Math.abs(time + hits - gap) > 0.02 * (stages.length + 1)) return null;
     return { id: r.id, rank: rankOf(r, div), gap, time, hits };
   };
-  const list = [...model.rows[0].values()]
-    .filter((r) => { const s = model.shooters.get(r.id); return !s.dq && inScope(s, scope) && rankOf(r, div) && rankOf(r, div) < rankOf(match, div); })
-    .sort((a, b) => rankOf(b, div) - rankOf(a, div)).map(split).filter(Boolean).slice(0, count).reverse();
-  if (!list.length) return null;
+  const list = above.map(split).filter(Boolean).slice(0, count).reverse();
+  if (!list.length) return { why: 'above', stages: [] };
   const mean = (k) => list.reduce((n, x) => n + x[k], 0) / list.length;
-  return { mode, list, gap: mean('gap'), time: mean('time'), hits: mean('hits') };
+  return { mode, list, untimed, gap: mean('gap'), time: mean('time'), hits: mean('hits') };
 }
 
 // ---------- My results: your own results, saved in this browser ----------
@@ -1726,6 +1739,15 @@ tr.psp-me>td{background-color:#fef9c3!important}
   function tellGap(id) {
     const g = timeOrPoints(model, id, view.scope);
     if (!g) return '';
+    const names = (list) => list.map((st) => esc(stageLabel(st))).join(', ');
+    if (g.why) {
+      const why = {
+        missed: `no result with a time on ${names(g.stages)}`,
+        scoring: g.stages.length ? `${names(g.stages)} cannot be split into time and hits` : 'no Stage results yet',
+        above: 'the Stage results of the shooters above do not add up to their match result, or they missed a Stage',
+      }[g.why];
+      return `<div id="gap"><p class="say">Time or points? Not shown: ${why}.</p></div>`;
+    }
     const digits = g.mode === 'time' ? 2 : 1;
     const unit = g.mode === 'time' ? 's' : 'match pts';
     const what = g.mode === 'hf' ? 'hits' : model.type === 'idpa' ? 'points down and penalties' : 'penalties';
@@ -1741,7 +1763,7 @@ tr.psp-me>td{background-color:#fef9c3!important}
     const rows = g.list.map((x) => `<tr><td>${x.rank}</td><td class="l">${esc(nameOf(x.id))}</td><td>${num(x.gap)}</td>${cell(x.time)}${cell(x.hits)}</tr>`).join('');
     return `<div id="gap"><p class="say">Time or points? ${lead} ${Math.abs(g.gap).toFixed(digits)} ${unit}${n === 1 ? '' : ' on average'}: ${part('time', g.time, g.time >= g.hits)}, ${part(what, g.hits, g.hits > g.time)}.${count}</p>
       <div class="scroll"><table class="wi-t"><thead><tr><th>#</th><th class="l">Shooter</th><th>Ahead by</th><th>Time</th><th title="${tip}">${what[0].toUpperCase() + what.slice(1)}</th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${note('Red: they are better there. Green: they are worse.')}</div>`;
+      ${note(`Red: they are better there. Green: they are worse.${g.untimed.length ? ` No times on ${names(g.untimed)}: that gap counts as hits.` : ''}`)}</div>`;
   }
 
   // ---------- Result card ----------

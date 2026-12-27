@@ -13,7 +13,8 @@ From a terminal: `gradlew.bat installDebug` (Windows) or `./gradlew installDebug
 
 Nothing to do: the app looks for a new `practiscore-plus.user.js` on the `main` branch of its
 repository when it opens, at most once an hour, and uses it from the next page on. `mobile.js`
-updates the same way from the `main` branch of this repository.
+updates the same way from the `main` branch of this repository. **Relaunch app** on **Me** looks at once
+and opens the app anew with the newest scripts.
 
 - Only a higher `@version` is downloaded, so raise it with every change.
 - A push to `main` reaches every phone. To take a bad version back, push the fix with a higher version.

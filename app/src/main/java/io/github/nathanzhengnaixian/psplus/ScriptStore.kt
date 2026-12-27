@@ -22,6 +22,7 @@ class ScriptStore(private val context: Context) {
     }
 
     /** Blocking. True when a newer script was saved. Without a network nothing changes. */
+    @Synchronized // the check at the start and the Relaunch button can meet
     fun update(): Boolean = SOURCES.map { (name, url) ->
         try {
             val fresh = download(url)
