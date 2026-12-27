@@ -14,6 +14,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -30,6 +31,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 
@@ -40,7 +42,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var error: View
 
     private val userscript by lazy {
-        asset("bridge.js") + "\n" + asset("mobile.js") + "\n" + runWhenReady(asset("practiscore-plus.user.js"))
+        listOf("bridge.js", "adblock.js", "mobile.js").joinToString("") { asset(it) + "\n" } +
+            runWhenReady(asset("practiscore-plus.user.js"))
     }
     private var injectOnFinish = false // only for old WebViews without document start scripts
 
@@ -200,6 +203,13 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
+        /** Ad networks get an empty answer. Called on a background thread. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val host = request.url.host ?: return null
+            if (request.isForMainFrame || AD_HOSTS.none { host == it || host.endsWith(".$it") }) return null
+            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        }
+
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             failed = false
         }
@@ -255,6 +265,9 @@ class MainActivity : ComponentActivity() {
         const val RESULTS = "https://practiscore.com/results"
         val HOSTS = setOf("practiscore.com", "www.practiscore.com")
         val ORIGINS = setOf("https://practiscore.com", "https://www.practiscore.com")
+        val AD_HOSTS = setOf(
+            "doubleclick.net", "googlesyndication.com", "googletagservices.com", "pewcentric.com", "trustedgunexchange.com",
+        )
         val OUTSIDE_SCHEMES = setOf("mailto", "tel", "geo")
 
         /** Same timing as "@run-at document-idle": after the page's own ready handlers. */
