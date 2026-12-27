@@ -2,6 +2,7 @@
 package io.github.nathanzhengnaixian.psplus
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,6 +12,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Base64
 import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -20,8 +22,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -101,6 +107,7 @@ class MainActivity : ComponentActivity() {
         findViewById<Button>(R.id.dashboard).setOnClickListener { open(DASHBOARD) }
         findViewById<Button>(R.id.results).setOnClickListener { open(RESULTS) }
         findViewById<Button>(R.id.me).setOnClickListener { showMe() }
+        findViewById<Button>(R.id.edit).setOnClickListener { editMe() }
         findViewById<Button>(R.id.reload).setOnClickListener { reload() }
         findViewById<Button>(R.id.retry).setOnClickListener { reload() }
 
@@ -170,25 +177,97 @@ class MainActivity : ComponentActivity() {
 
     /** The app's own page. What was read last is kept, so your number also shows without a network. */
     private fun showMe() {
-        val prefs = getPreferences(MODE_PRIVATE)
-        fillMe(prefs.getString(ME, null))
+        fillMe()
         mePage.visibility = View.VISIBLE
         if (web.url?.let(Uri::parse)?.host !in HOSTS) return
         web.evaluateJavascript(asset("me.js")) { json ->
             if (json == null || json == "null" || isDestroyed) return@evaluateJavascript
-            prefs.edit().putString(ME, json).apply()
-            fillMe(json)
+            getPreferences(MODE_PRIVATE).edit().putString(ME, json).apply()
+            fillMe()
         }
     }
 
-    private fun fillMe(json: String?) {
-        val me = try { JSONObject(json ?: "{}") } catch (e: JSONException) { JSONObject() }
+    /** What me.js read last. */
+    private fun found(): JSONObject =
+        try { JSONObject(getPreferences(MODE_PRIVATE).getString(ME, null) ?: "{}") } catch (e: JSONException) { JSONObject() }
+
+    /** What you typed yourself, else what me.js found. */
+    private fun mine(key: String, found: JSONObject) =
+        getPreferences(MODE_PRIVATE).getString(TYPED + key, null) ?: found.optString(key)
+
+    private fun foundClasses(found: JSONObject) = Classes.parse(found.optString("classes"))
+
+    /** The Classes you chose yourself, one per Division. The other Divisions keep following your matches. */
+    private fun typedClasses(found: JSONObject): Map<String, String> {
+        val prefs = getPreferences(MODE_PRIVATE)
+        prefs.getString(OLD_CLASSES, null)?.let { old ->
+            val classes = JSONObject(Classes.convert(old, foundClasses(found)))
+            prefs.edit().putString(CLASSES, classes.toString()).remove(OLD_CLASSES).apply()
+        }
+        val json = try { JSONObject(prefs.getString(CLASSES, null) ?: "{}") } catch (e: JSONException) { JSONObject() }
+        return json.keys().asSequence().associateWith { json.optString(it) }
+    }
+
+    /** One row per Division. The first choice is what your matches say, or nothing. */
+    private fun classRows(list: LinearLayout, found: JSONObject): Map<String, Spinner> {
+        val fromMatches = foundClasses(found)
+        val typed = typedClasses(found)
+        return (Classes.DIVISIONS + fromMatches.keys + typed.keys).distinct().associateWith { division ->
+            val row = layoutInflater.inflate(R.layout.class_row, list, false)
+            list.addView(row)
+            row.findViewById<TextView>(R.id.division).text = division
+            val first = fromMatches[division]?.let { getString(R.string.from_matches, it) } ?: getString(R.string.no_class)
+            val choices = listOf(first) + (Classes.ALL + listOfNotNull(typed[division])).distinct()
+            row.findViewById<Spinner>(R.id.choice).apply {
+                contentDescription = division
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
+                setSelection(typed[division]?.let { choices.lastIndexOf(it) } ?: 0)
+            }
+        }
+    }
+
+    /** Only a text that differs from what me.js finds is kept, so the other fields stay up to date. */
+    private fun editMe() {
+        val found = found()
+        val form = layoutInflater.inflate(R.layout.edit_me, null)
+        val fields = mapOf("name" to R.id.edit_name, "uspsa" to R.id.edit_uspsa)
+            .mapValues { (key, id) -> form.findViewById<EditText>(id).apply { setText(mine(key, found)) } }
+        val rows = classRows(form.findViewById(R.id.edit_classes), found)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.edit)
+            .setView(form)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val prefs = getPreferences(MODE_PRIVATE).edit()
+                fields.forEach { (key, field) ->
+                    val text = field.text.toString().trim()
+                    if (text.isEmpty() || text == found.optString(key)) prefs.remove(TYPED + key) else prefs.putString(TYPED + key, text)
+                }
+                val classes = rows.filterValues { it.selectedItemPosition > 0 }.mapValues { it.value.selectedItem.toString() }
+                prefs.putString(CLASSES, JSONObject(classes).toString()).apply()
+                fillMe()
+            }
+            .create().apply {
+                window?.run {
+                    // Save stays above the keyboard
+                    setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                    ViewCompat.setOnApplyWindowInsetsListener(decorView) { v, insets ->
+                        v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+                        WindowInsetsCompat.CONSUMED
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun fillMe() {
+        val found = found()
         fun show(id: Int, text: String?, fallback: Int) {
             findViewById<TextView>(id).text = if (text.isNullOrEmpty()) getString(fallback) else text
         }
-        show(R.id.me_name, me.optString("name"), R.string.no_name)
-        show(R.id.me_uspsa, me.optString("uspsa"), R.string.not_found)
-        show(R.id.me_class, me.optString("classes"), R.string.not_found)
+        show(R.id.me_name, mine("name", found), R.string.no_name)
+        show(R.id.me_uspsa, mine("uspsa", found), R.string.not_found)
+        show(R.id.me_class, Classes.text(Classes.merge(foundClasses(found), typedClasses(found))), R.string.not_found)
         val scriptVersion = { name: String -> ScriptStore.version(store.read(name))?.joinToString(".") }
         show(R.id.version_app, packageManager.getPackageInfo(packageName, 0).versionName, R.string.unknown)
         show(R.id.version_userscript, scriptVersion(ScriptStore.USERSCRIPT), R.string.unknown)
@@ -332,6 +411,9 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val DASHBOARD = "https://practiscore.com/dashboard/home"
         const val ME = "me"
+        const val TYPED = "typed_"
+        const val OLD_CLASSES = "typed_classes" // one text, only in 0.1.4
+        const val CLASSES = "my_classes"
         const val CHECK_EVERY = 60 * 60 * 1000L
         const val RESULTS = "https://practiscore.com/results"
         val HOSTS = setOf("practiscore.com", "www.practiscore.com")

@@ -27,6 +27,7 @@ updates the same way from the `main` branch of this repository.
 - `assets/bridge.js`: hands calendar, CSV, backup and picture files to the app.
 - `assets/adblock.js`: hides ads. `AD_HOSTS` in `MainActivity.kt` blocks the ad networks.
 - `assets/me.js`: reads your name, USPSA number and Class for the app's own page, **Me**.
+  What you type there with Edit is used instead.
 - `assets/mobile.js`: phone layout for the site's pages.
 - `assets/practiscore-plus.user.js`: the unmodified userscript.
 
