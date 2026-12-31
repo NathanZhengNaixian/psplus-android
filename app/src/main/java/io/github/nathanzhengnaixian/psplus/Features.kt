@@ -7,9 +7,11 @@ import org.json.JSONObject
 /** What PractiScore Plus adds to the site and you can hide on the page Me. The keys are those in features.js. */
 object Features {
     const val REGISTER = "register"
+    const val MATCHES = "matches"
 
     val PAGES = listOf(
         R.string.show_results to listOf(
+            MATCHES to R.string.show_matches,
             "chips" to R.string.show_chips,
             "range" to R.string.show_range,
             "rank" to R.string.show_rank,

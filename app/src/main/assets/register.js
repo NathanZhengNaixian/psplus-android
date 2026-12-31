@@ -30,7 +30,7 @@
   const text = document.createElement('span');
   const use = document.createElement('button');
   use.type = 'button'; // a plain button would send the form
-  use.className = 'btn btn-default btn-sm';
+  use.className = 'btn btn-sm btn-light border';
   use.style.marginLeft = '8px';
   use.textContent = 'Use';
   hint.append(text, use);

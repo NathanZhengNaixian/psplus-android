@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.nathanzhengnaixian.psplus
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -32,6 +38,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -45,13 +52,17 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.text.DateFormat
 import java.text.ParsePosition
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Date
 import kotlin.concurrent.thread
 
@@ -63,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var mePage: View
 
     private val store by lazy { ScriptStore(applicationContext) }
+    private val results by lazy { ResultsStore(applicationContext) }
     private var scripts = emptyList<String>()
     private val handlers = mutableListOf<ScriptHandler>()
     private var lastCheck = 0L
@@ -110,6 +122,11 @@ class MainActivity : ComponentActivity() {
         pendingFiles = null
     }
 
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) watchResults(true) else toast(R.string.results_not_allowed, Toast.LENGTH_LONG)
+        fillResults()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app is always white, so the bar icons stay dark when the phone is in dark mode too.
@@ -131,8 +148,8 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
-        findViewById<Button>(R.id.dashboard).setOnClickListener { open(DASHBOARD) }
-        findViewById<Button>(R.id.results).setOnClickListener { open(RESULTS) }
+        findViewById<Button>(R.id.dashboard).setOnClickListener { open(Site.DASHBOARD) }
+        findViewById<Button>(R.id.results).setOnClickListener { open(Site.RESULTS) }
         findViewById<Button>(R.id.me).setOnClickListener { showMe() }
         findViewById<Button>(R.id.edit).setOnClickListener { editMe() }
         findViewById<Button>(R.id.show).setOnClickListener { chooseParts() }
@@ -141,6 +158,8 @@ class MainActivity : ComponentActivity() {
             val visit = uspsaVisit()
             if (visit != null) readUspsa.launch(visit) else toast(R.string.uspsa_no_number)
         }
+        findViewById<Switch>(R.id.results_switch).setOnClickListener { switchResults((it as Switch).isChecked) }
+        findViewById<Button>(R.id.results_allow).setOnClickListener { allowResults() }
         findViewById<Button>(R.id.reload).setOnClickListener { reload() }
         findViewById<Button>(R.id.relaunch).setOnClickListener { relaunch(it as Button) }
         findViewById<Button>(R.id.retry).setOnClickListener { reload() }
@@ -155,10 +174,21 @@ class MainActivity : ComponentActivity() {
 
         keepReadDay()
         setUpWebView()
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(DASHBOARD)
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(wanted(intent).takeIf { !fromHistory } ?: Site.DASHBOARD)
         if (savedInstanceState?.getBoolean(ME_OPEN) == true) showMe() // after a new font size, or when Android had closed the app
         savedInstanceState?.getBundle(ME_TYPING)?.let(::editMe)
     }
+
+    /** You tapped a notification while the app was open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        wanted(intent)?.let(::open)
+    }
+
+    /** The page a notification leads to. Any app can send an Intent, so only a match id counts. */
+    private fun wanted(intent: Intent) = intent.getStringExtra(ResultsJob.OPEN_MATCH)
+        ?.let { if (Results.ID.matches(it)) Site.results(it) else Site.DASHBOARD }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setUpWebView() {
@@ -177,8 +207,8 @@ class MainActivity : ComponentActivity() {
         web.webChromeClient = Chrome()
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(web, "psPlusNative", ORIGINS) { _, message, _, isMainFrame, _ ->
-                if (isMainFrame) message.data?.let(::export)
+            WebViewCompat.addWebMessageListener(web, "psPlusNative", Site.ORIGINS) { _, message, _, isMainFrame, _ ->
+                if (isMainFrame) message.data?.let(::receive)
             }
         }
         loadScripts()
@@ -191,7 +221,7 @@ class MainActivity : ComponentActivity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             handlers.forEach { it.remove() }
             handlers.clear()
-            scripts.mapTo(handlers) { WebViewCompat.addDocumentStartJavaScript(web, it, ORIGINS) }
+            scripts.mapTo(handlers) { WebViewCompat.addDocumentStartJavaScript(web, it, Site.ORIGINS) }
         } else {
             injectOnFinish = true
         }
@@ -207,11 +237,14 @@ class MainActivity : ComponentActivity() {
             if (store.update()) runOnUiThread { if (!isDestroyed) loadScripts() }
         }
         offerDue = true
+        // The Dashboard is read when it opens. If the app comes back to another page, look at it in the background.
+        if (results.on && System.currentTimeMillis() - results.readAt > CHECK_EVERY) ResultsJob.schedule(this, Duration.ofSeconds(20))
     }
 
     /** After onStart and after a result from the USPSA page, so Classes you just saved are not asked for again. */
     override fun onResume() {
         super.onResume()
+        fillResults() // a look in the background, or what you allowed in the phone's settings
         if (!offerDue) return
         offerDue = false
         offerUspsa()
@@ -262,12 +295,102 @@ class MainActivity : ComponentActivity() {
     /** Your number and Classes go to a registration page only, and are always those that Me shows now. */
     private fun helpRegister() {
         val page = Uri.parse(web.url ?: return)
-        if (page.scheme != "https" || page.host !in HOSTS || page.lastPathSegment != "register" || Features.REGISTER in hidden()) return
+        if (page.scheme != "https" || page.host !in Site.HOSTS || page.lastPathSegment != "register" || Features.REGISTER in hidden()) return
         val found = found()
         val me = JSONObject()
             .put("number", mine("uspsa", found).trim())
             .put("classes", JSONObject(Classes.merge(foundClasses(found), typedClasses(found))))
-        web.evaluateJavascript(asset("register.js").trimEnd() + "(" + me + ");", null)
+        web.evaluateJavascript(asset("register.js") + "(" + me + ");", null)
+    }
+
+    // ---- Results: My matches on the Results page, and telling you when results are posted ----
+
+    /** What a page tells the app: a file to save, or what matches.js read from the Dashboard. */
+    private fun receive(json: String) {
+        val message = try { JSONObject(json) } catch (e: JSONException) { return }
+        val dashboard = message.optJSONObject("dashboard") ?: return export(message)
+        dashboardRead(Results.page(dashboard.toString()))
+        showMatches(fresh = true)
+    }
+
+    private fun dashboardRead(page: Page) {
+        results.read(page) // you are looking at it: a mark on the button is enough
+        if (results.on && page != Page.Unknown) ResultsJob.schedule(this, results.state.nextLook(LocalDateTime.now()))
+        fillResults()
+    }
+
+    /** On the search page only. With [fresh] the Dashboard is not read again. */
+    private fun showMatches(fresh: Boolean) {
+        val page = Uri.parse(web.url ?: return)
+        if (!Site.isOurs(page) || page.path?.trim('/') != "results" || Features.MATCHES in hidden()) return
+        val state = results.state
+        val data = JSONObject()
+            .put("today", LocalDate.now().toString())
+            .put("old", !fresh && System.currentTimeMillis() - results.readAt > READ_AGAIN)
+            .put("signedOut", state.signedOut)
+            .put("matches", JSONArray(state.matches.map { JSONObject().put("id", it.id).put("name", it.name).put("date", it.date.toString()).put("isNew", it.id in state.unopened) }))
+            .put("waiting", JSONArray(state.waiting(LocalDate.now()).map { JSONObject().put("name", it.name).put("date", it.date.toString()) }))
+        web.evaluateJavascript(asset("matches.js") + "(" + data + "," + asset("dashboard.js") + ");", null)
+    }
+
+    private fun mayNotify() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    private fun switchResults(on: Boolean) {
+        if (on && !mayNotify()) {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                return askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            toast(R.string.results_not_allowed, Toast.LENGTH_LONG)
+        } else {
+            watchResults(on)
+        }
+        fillResults()
+    }
+
+    private fun watchResults(on: Boolean) {
+        results.on = on
+        if (on) ResultsJob.channel(this)
+        if (on) ResultsJob.schedule(this, Duration.ofSeconds(5)) else ResultsJob.cancel(this)
+    }
+
+    /** Android asks you itself. Without it the looks still come, but late when you rarely open the app. */
+    @SuppressLint("BatteryLife")
+    private fun allowResults() {
+        val ask = if (mayNotify()) {
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", packageName, null))
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        try { startActivity(ask) } catch (e: ActivityNotFoundException) { toast(R.string.no_app) }
+    }
+
+    /** The switch on Me with one line about what happens next, and the number of new results on the button below. */
+    private fun fillResults() {
+        val state = results.state
+        val on = results.on
+        val news = state.unopened.size
+        findViewById<Button>(R.id.results).text = if (news == 0) getString(R.string.results) else getString(R.string.results_new, news)
+        findViewById<Switch>(R.id.results_switch).isChecked = on
+        val today = LocalDate.now()
+        val waiting = state.waiting(today)
+        val next = state.events.filter { it.date > today }.minByOrNull { it.date }
+        val late = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        findViewById<TextView>(R.id.results_state).text = listOfNotNull(
+            when {
+                !on -> getString(R.string.results_hint)
+                !mayNotify() -> getString(R.string.results_not_allowed)
+                state.signedOut -> getString(R.string.results_signed_out_hint)
+                waiting.isNotEmpty() -> getString(R.string.results_waiting, waiting.joinToString(", ") { it.name })
+                next != null -> getString(R.string.results_next, next.name, day(next.date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+                else -> getString(R.string.results_nothing)
+            },
+            if (on && results.readAt > 0) getString(R.string.results_read, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(results.readAt))) else null,
+            if (on && mayNotify() && late) getString(R.string.results_late) else null,
+        ).joinToString("\n")
+        findViewById<Button>(R.id.results_allow).apply {
+            visibility = if (on && (late || !mayNotify())) View.VISIBLE else View.GONE
+            setText(if (mayNotify()) R.string.results_allow else R.string.results_allow_notifications)
+        }
     }
 
     private fun open(url: String) {
@@ -288,7 +411,7 @@ class MainActivity : ComponentActivity() {
     private fun showMe() {
         fillMe()
         openMe(true)
-        if (web.url?.let(Uri::parse)?.host !in HOSTS) return
+        if (web.url?.let(Uri::parse)?.host !in Site.HOSTS) return
         web.evaluateJavascript(asset("me.js")) { json ->
             if (json == null || json == "null" || isDestroyed) return@evaluateJavascript
             val old = found()
@@ -486,13 +609,14 @@ class MainActivity : ComponentActivity() {
         show(R.id.version_userscript, scriptVersion(ScriptStore.USERSCRIPT), R.string.unknown)
         show(R.id.version_layout, scriptVersion(ScriptStore.MOBILE), R.string.unknown)
         show(R.id.version_webview, WebViewCompat.getCurrentWebViewPackage(this)?.versionName, R.string.unknown)
+        fillResults()
         helpRegister() // the page behind Me may be a registration form
     }
 
     private fun reload() {
         openMe(false)
         error.visibility = View.GONE
-        if (web.url == null) web.loadUrl(DASHBOARD) else web.reload()
+        if (web.url == null) web.loadUrl(Site.DASHBOARD) else web.reload()
     }
 
     /**
@@ -513,8 +637,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** A file made by the userscript: calendar files open in a calendar app, the rest is saved. */
-    private fun export(json: String) {
-        val file = try { JSONObject(json) } catch (e: JSONException) { return }
+    private fun export(file: JSONObject) {
         val name = file.optString("name").replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifEmpty { "export.txt" }
         val type = file.optString("type").substringBefore(';').ifEmpty { "text/plain" }
         val data = try { Base64.decode(file.optString("base64"), Base64.DEFAULT) } catch (e: IllegalArgumentException) { return }
@@ -573,12 +696,12 @@ class MainActivity : ComponentActivity() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             val isWeb = uri.scheme == "https" || uri.scheme == "http"
-            if (uri.scheme == "http" && uri.host in HOSTS && request.isForMainFrame) { // an old link: the app loads https only
+            if (uri.scheme == "http" && uri.host in Site.HOSTS && request.isForMainFrame) { // an old link: the app loads https only
                 view.loadUrl(uri.buildUpon().scheme("https").build().toString())
                 return true
             }
             // Redirects stay inside, so a sign-in or payment that comes back to PractiScore keeps its session.
-            if (isWeb && (uri.host in HOSTS || !request.hasGesture() || request.isRedirect)) return false
+            if (isWeb && (uri.host in Site.HOSTS || !request.hasGesture() || request.isRedirect)) return false
             if (isWeb || uri.scheme in OUTSIDE_SCHEMES) {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -589,12 +712,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        /** Ad networks get an empty answer. Called on a background thread. */
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            val host = request.url.host ?: return null
-            if (request.isForMainFrame || AD_HOSTS.none { host == it || host.endsWith(".$it") }) return null
-            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-        }
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = Site.withoutAds(request)
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             failed = false
@@ -603,8 +721,13 @@ class MainActivity : ComponentActivity() {
         override fun onPageFinished(view: WebView, url: String?) {
             if (!failed) error.visibility = View.GONE
             val uri = url?.let(Uri::parse)
-            if (injectOnFinish && uri?.scheme == "https" && uri.host in HOSTS) scripts.forEach { view.evaluateJavascript(it, null) }
+            if (injectOnFinish && uri?.scheme == "https" && uri.host in Site.HOSTS) scripts.forEach { view.evaluateJavascript(it, null) }
             helpRegister()
+            showMatches(fresh = false)
+            Site.matchOf(url)?.let { if (!failed) results.opened(it); fillResults() }
+            if (!failed && uri != null && Site.isOurs(uri) && uri.pathSegments.firstOrNull() in setOf("dashboard", "login")) {
+                view.evaluateJavascript(Site.readDashboard(this@MainActivity)) { if (!isDestroyed) dashboardRead(Results.page(it)) }
+            }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, err: WebResourceError) {
@@ -645,10 +768,9 @@ class MainActivity : ComponentActivity() {
 
     private fun toast(id: Int, length: Int = Toast.LENGTH_SHORT) = Toast.makeText(this, id, length).show()
 
-    private fun asset(name: String) = assets.open(name).bufferedReader().use { it.readText() }
+    private fun asset(name: String) = Site.asset(this, name)
 
     private companion object {
-        const val DASHBOARD = "https://practiscore.com/dashboard/home"
         const val ME = "me"
         const val TYPED = "typed_"
         const val OLD_CLASSES = "typed_classes" // one text, only in 0.1.4
@@ -663,12 +785,7 @@ class MainActivity : ComponentActivity() {
         const val HIDDEN = "hidden_parts"
         const val DISLIKED = "disliked_divisions"
         const val CHECK_EVERY = 60 * 60 * 1000L
-        const val RESULTS = "https://practiscore.com/results"
-        val HOSTS = setOf("practiscore.com", "www.practiscore.com")
-        val ORIGINS = setOf("https://practiscore.com", "https://www.practiscore.com")
-        val AD_HOSTS = setOf(
-            "doubleclick.net", "googlesyndication.com", "googletagservices.com", "pewcentric.com", "trustedgunexchange.com",
-        )
+        const val READ_AGAIN = 5 * 60 * 1000L
         val OUTSIDE_SCHEMES = setOf("mailto", "tel", "geo")
 
         /** Same timing as "@run-at document-idle": after the page's own ready handlers. */

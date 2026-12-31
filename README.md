@@ -18,7 +18,7 @@ and opens the app anew with the newest scripts.
 
 - Only a higher `@version` is downloaded, so raise it with every change.
 - A push to `main` reaches every phone. To take a bad version back, push the fix with a higher version.
-- Changes to Kotlin, `bridge.js`, `adblock.js`, `features.js`, `register.js` or `me.js` need a new APK: raise `versionCode` and `versionName`
+- Changes to Kotlin, `bridge.js`, `adblock.js`, `features.js`, `register.js`, `me.js`, `dashboard.js` or `matches.js` need a new APK: raise `versionCode` and `versionName`
   in `app/build.gradle.kts`. Replace the bundled userscript then too; it is the fallback without a network.
 
 ## How it works
@@ -26,7 +26,7 @@ and opens the app anew with the newest scripts.
 - `MainActivity.kt`: the WebView, sign-in cookie, file export and links to other sites.
 - `ScriptStore.kt`: script updates from GitHub.
 - `assets/bridge.js`: hands calendar, CSV, backup and picture files to the app.
-- `assets/adblock.js`: hides ads. `AD_HOSTS` in `MainActivity.kt` blocks the ad networks.
+- `assets/adblock.js`: hides ads. `AD_HOSTS` in `Site.kt` blocks the ad networks.
 - `assets/me.js`: reads your name, USPSA number and Class for the app's own page, **Me**.
   What you type there with Edit is used instead.
 - `UspsaActivity.kt`, `assets/uspsa.js`: each user reads only their own number. One tap on **Me**
@@ -34,6 +34,13 @@ and opens the app anew with the newest scripts.
   `UspsaAge.kt`: when the app opens, one short reminder after four weeks and a question after two months.
 - `assets/register.js`: on the registration form of a USPSA match, shows your number with a button to fill it in and
   picks your Class when you choose a Division. It never sends the form.
+- **Tell me when results are posted** on **Me** (off at first): `ResultsJob.kt` opens your own Dashboard while the app is closed,
+  every 30 minutes from 10:00 on the day of your match until three days later, else once a day. A new match under Recent Events
+  means its results are posted, and you get a notification. It opens no results page and stops for hours if the site does not
+  answer normally. `Results.kt` decides what is new and when to look next, `assets/dashboard.js` reads the page.
+  Android can delay the looks. A match can be missing if you did not register for it online with your account.
+- `assets/matches.js`: **My matches** on the Results page, above the search. Place and % are the ones the userscript saved when
+  you opened the match.
 - `Features.kt`, `assets/features.js`: hides the parts of PractiScore Plus you switched off on **Me**. A new part
   needs its key in both files and shows by itself until then.
 - **Divisions I don't like** on **Me** is saved for the userscript as `psplus_hideDivs`. The userscript (0.4.6 or newer) hides

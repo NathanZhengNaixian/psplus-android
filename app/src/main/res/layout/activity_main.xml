@@ -105,6 +105,29 @@
                     android:text="@string/edit"
                     android:textAllCaps="false" />
 
+                <Switch
+                    android:id="@+id/results_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:minHeight="48dp"
+                    android:text="@string/results_switch"
+                    android:textColor="@android:color/black"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/results_state"
+                    style="@style/Label"
+                    android:layout_marginTop="0dp" />
+
+                <Button
+                    android:id="@+id/results_allow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAllCaps="false"
+                    android:visibility="gone" />
+
                 <Button
                     android:id="@+id/show"
                     android:layout_width="wrap_content"

@@ -24,12 +24,13 @@
       + '.psp-sq-hit{background:none!important}.psp-sq-pick{box-shadow:none!important}' + none('.psp-sq-line .pick'),
     // The tag replaces the site's own text: show that again
     squadTags: none('.psp-sq-tag') + '.psp-sq-orig{display:inline!important}',
-    squadLine: none('.psp-sq-line') + '.squadBox>.psp-sq-line+br{display:inline!important}', // mobile.js hides that line break
+    squadLine: none('.psp-sq-line'),
     events: none('.psp-ev-tag,.psp-ev-squad') + '.psp-ev-res .psp-ev-tag{display:inline-block!important}',
     eventResults: none('.psp-ev-res'),
     calendar: none('.psp-ev-cal,.psp-ev-ics,.psp-ev-msg'),
     history: none('#psplus-history'),
     register: none('.psa-me'), // from the app itself: it does not run register.js then
+    matches: none('#psa-matches'), // the same with matches.js
   };
   const TABS = ['rank', 'heat', 'trend', 'whatif'];
   const css = (rules) => Object.keys(rules).filter((key) => off.has(key)).map((key) => rules[key]).join('\n');
