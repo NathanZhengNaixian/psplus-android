@@ -22,7 +22,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** What was read from your Dashboard, kept on this phone only. */
@@ -37,7 +36,7 @@ class ResultsStore(private val context: Context) {
 
     /** Keeps what [page] says and returns the matches whose results are new. */
     fun read(page: Page): List<Match> {
-        val (state, news) = state.after(page, LocalDate.now())
+        val (state, news) = state.after(page, LocalDateTime.now())
         val edit = prefs.edit().putString("state", state.toJson().toString())
         if (page is Page.Dashboard) edit.putLong("read_at", System.currentTimeMillis())
         edit.apply()

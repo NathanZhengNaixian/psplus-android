@@ -38,6 +38,8 @@ and opens the app anew with the newest scripts.
   every 30 minutes from 10:00 on the day of your match until three days later, else once a day. A new match under Recent Events
   means its results are posted, and you get a notification. It opens no results page and stops for hours if the site does not
   answer normally. `Results.kt` decides what is new and when to look next, `assets/dashboard.js` reads the page.
+  Results that are posted before your last squad is done (three hours after it starts) are held back until then; the
+  userscript (0.4.9 or newer) notes that time as `psplus_lastSquads` when you open the Dashboard in the app.
   Android can delay the looks. A match can be missing if you did not register for it online with your account.
 - `assets/matches.js`: **My matches** on the Results page, above the search. Place and % are the ones the userscript saved when
   you opened the match.

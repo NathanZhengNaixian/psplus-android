@@ -20,7 +20,13 @@ data class Event(val name: String, val date: LocalDate)
 
 /** What dashboard.js read. */
 sealed interface Page {
-    data class Dashboard(val account: String, val recent: List<Match>, val upcoming: List<Event>) : Page
+    /** [lastSquads]: when your last squad of a match starts, as far as the userscript could read it. */
+    data class Dashboard(
+        val account: String,
+        val recent: List<Match>,
+        val upcoming: List<Event>,
+        val lastSquads: Map<Event, LocalDateTime> = emptyMap(),
+    ) : Page
     object SignedOut : Page
     object Unknown : Page
 }
@@ -43,25 +49,34 @@ data class Results(
 
     fun opened(id: String) = copy(unopened = unopened - id)
 
-    /** The new state and the matches whose results were posted since the last reading. */
-    fun after(page: Page, today: LocalDate): Pair<Results, List<Match>> = when (page) {
+    /**
+     * The new state and the matches whose results were posted since the last reading. Clubs post results while others
+     * still shoot, and the Dashboard does not tell when they change: a match is no news before you are done with it.
+     */
+    fun after(page: Page, now: LocalDateTime): Pair<Results, List<Match>> = when (page) {
         Page.Unknown -> this to emptyList()
         Page.SignedOut -> copy(signedOut = true) to emptyList()
         is Page.Dashboard -> {
             // The first reading, or another account: what is there already is no news
             val old = if (account == page.account) this else Results()
             val first = old.account == null
+            val recent = page.recent.distinctBy { it.id } // several entries in one match can be several rows
+            val today = now.toLocalDate()
             val oldest = today.minusDays(KEEP_DAYS)
-            val news = if (first) emptyList() else page.recent.filter { it.id !in old.known && it.date >= oldest }
+            val unknown = recent.filter { it.id !in old.known && it.date >= oldest }
             // An event of a past day leaves the Dashboard before its results come, a cancelled one before its day
             val gone = old.events.filter { it.date <= today && it !in page.upcoming }
             val events = (gone + page.upcoming).distinct().filter { it.date >= oldest && it !in old.posted }
-            val posted = posted(events.filter { it.date <= today }, page.recent, if (first) page.recent else news)
+            val pairs = posted(events.filter { it.date <= today }, recent, if (first) recent else unknown)
+            val shooting = pairs.filterKeys { e -> page.lastSquads[e]?.let { now < it.plus(SHOOTING) } ?: false }
+            val held = shooting.values.map { it.id }.toSet() - old.known
+            val posted = pairs.keys - shooting.keys
+            val news = if (first) emptyList() else unknown.filter { it.id !in held }
             val state = Results(
                 account = page.account,
-                known = (page.recent.map { it.id } + old.known).distinct().take(KEEP_KNOWN).toSet(),
-                matches = page.recent,
-                unopened = old.unopened.filter { id -> page.recent.any { it.id == id } }.toSet() + news.map { it.id },
+                known = (recent.map { it.id }.filter { it !in held } + old.known).distinct().take(KEEP_KNOWN).toSet(),
+                matches = recent,
+                unopened = old.unopened.filter { id -> recent.any { it.id == id } }.toSet() + news.map { it.id },
                 events = events - posted,
                 posted = old.posted.filter { it.date >= oldest }.toSet() + posted,
             )
@@ -96,6 +111,7 @@ data class Results(
         private const val KEEP_DAYS = 14L // how long a match can be news, or waited for
         private const val WATCH_DAYS = 3L // after your match: look often
         private const val KEEP_KNOWN = 300
+        private val SHOOTING: Duration = Duration.ofHours(3) // from the start of a squad until it is done
         private val EVERY: Duration = Duration.ofMinutes(30)
         private val MATCH_DAY_FROM: LocalTime = LocalTime.of(10, 0)
         private val NIGHT_UNTIL: LocalTime = LocalTime.of(7, 0)
@@ -121,7 +137,9 @@ data class Results(
             val o = try { JSONObject(json ?: "{}") } catch (e: JSONException) { return Page.Unknown }
             return when (o.optString("page")) {
                 "login" -> Page.SignedOut
-                "dashboard" -> Page.Dashboard(o.optString("account"), matches(o.optJSONArray("recent")), events(o.optJSONArray("upcoming")))
+                "dashboard" -> Page.Dashboard(
+                    o.optString("account"), matches(o.optJSONArray("recent")), events(o.optJSONArray("upcoming")), lastSquads(o.optJSONArray("lastSquads")),
+                )
                 else -> Page.Unknown
             }
         }
@@ -137,20 +155,27 @@ data class Results(
         }
         private fun events(list: JSONArray?) = objects(list).mapNotNull { o -> day(o)?.let { Event(o.optString("name"), it) } }
 
+        private fun lastSquads(list: JSONArray?) = objects(list).mapNotNull { o ->
+            val last = try { LocalDateTime.parse(o.optString("last")) } catch (e: DateTimeParseException) { return@mapNotNull null }
+            day(o)?.let { Event(o.optString("name"), it) to last }
+        }.toMap()
+
         private fun words(name: String) = name.lowercase().split(Regex("""[^\p{L}]+""")).filter { it.length > 1 }.toSet()
 
         /**
-         * The events that have their results. The name of the results can differ from the one you registered for: then a
+         * The events that have their results, with those results. The name of the results can differ from the one you registered for: then a
          * match of the same day counts, but only one from [unpaired]; an older one belongs to another event.
          */
-        private fun posted(events: List<Event>, recent: List<Match>, unpaired: List<Match>): Set<Event> {
+        private fun posted(events: List<Event>, recent: List<Match>, unpaired: List<Match>): Map<Event, Match> {
             val near = { e: Event, m: Match, days: Int -> abs(DAYS.between(e.date, m.date)) <= days }
             val sameName = events.mapNotNull { e -> recent.find { it.name.equals(e.name, ignoreCase = true) && near(e, it, 3) }?.let { e to it } }
-            val done = sameName.map { it.first }.toMutableSet()
-            unpaired.filter { m -> sameName.none { it.second == m } }.forEach { m ->
+            val done = sameName.toMap().toMutableMap()
+            val alike = { e: Event, m: Match -> words(e.name).intersect(words(m.name)).size }
+            val others = unpaired.filter { m -> sameName.none { it.second == m } }
+            others.sortedByDescending { m -> events.maxOfOrNull { alike(it, m) } ?: 0 }.forEach { m ->
                 val open = events.filter { it !in done && near(it, m, 1) }
-                val best = open.maxByOrNull { words(it.name).intersect(words(m.name)).size } ?: return@forEach
-                if (open.size == 1 || words(best.name).intersect(words(m.name)).isNotEmpty()) done += best
+                val best = open.maxByOrNull { alike(it, m) } ?: return@forEach
+                if (open.size == 1 || alike(best, m) > 0) done[best] = m
             }
             return done
         }

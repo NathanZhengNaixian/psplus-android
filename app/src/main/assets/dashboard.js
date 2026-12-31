@@ -13,14 +13,17 @@
       return a && { name: text(a), date: date(row), id: a.getAttribute('href').match(path)[1].toLowerCase() };
     };
     return {
-      recent: find(/^(?:https:\/\/(?:www\.)?practiscore\.com)?\/results\/(?:new\/)?([0-9a-f]{8}-[0-9a-f-]{27}|\d+)\/?$/i),
+      recent: find(/^(?:https:\/\/(?:www\.)?practiscore\.com)?\/results\/(?:new\/)?([0-9a-f]{8}-[0-9a-f-]{27}|\d+)\/?(?:[?#].*)?$/i),
       upcoming: find(/^(?:https:\/\/(?:www\.)?practiscore\.com)?\/([^/]+)\/shooter\//i),
     };
   });
+  // Written by the userscript when you look at your Dashboard
+  const squads = () => { try { return JSON.parse(localStorage.getItem('psplus_lastSquads')) || []; } catch (e) { return []; } };
   return {
     page: 'dashboard',
     account: title[1],
     recent: rows.map((r) => r.recent).filter((m) => m && m.name && m.date),
     upcoming: rows.map((r) => r.upcoming).filter((m) => m && m.name && m.date).map(({ name, date: day }) => ({ name, date: day })),
+    lastSquads: squads(),
   };
 }
